@@ -1,5 +1,5 @@
 """
-Gemini 2.5 Flash Multi-Key Rotation Engine, Topic Filter, Deduplicator & Burmese Translator.
+Gemini Multi-Key Rotation Engine, Topic Filter, Deduplicator & Burmese Translator.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from google.genai import types
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
 SYSTEM_INSTRUCTION = """You are a senior Burmese broadcast and digital news editor at a leading international newsroom.
 Your job is to evaluate incoming English news articles, filter for editorial relevance and story uniqueness, categorize them, and produce natural, fluent Burmese journalistic writing.
@@ -73,20 +73,23 @@ RESPONSE_SCHEMA = types.Schema(
 
 
 def _is_rotatable_error(exc: Exception) -> bool:
-    """Detect HTTP 429 (Resource Exhausted / Rate Limit) or 503 (Service Unavailable) errors."""
+    """Detect HTTP 429, 503, 401, or 403 errors to rotate to the next API key."""
     status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    if status_code in (429, 503):
+    if status_code in (429, 503, 401, 403):
         return True
     msg = str(exc).lower()
     rotatable_markers = (
         "429",
         "503",
+        "401",
+        "403",
         "resource_exhausted",
         "resource exhausted",
         "rate limit",
         "quota",
         "unavailable",
         "overloaded",
+        "unauthenticated",
     )
     return any(marker in msg for marker in rotatable_markers)
 
@@ -104,7 +107,11 @@ class GeminiNewsProcessor:
 
         self.api_keys = api_keys
         self.current_index = 0
-        logger.info("Initialized GeminiNewsProcessor with %d API key(s).", len(self.api_keys))
+        logger.info(
+            "Initialized GeminiNewsProcessor (%s) with %d API key(s).",
+            MODEL_NAME,
+            len(self.api_keys),
+        )
 
     def _build_user_prompt(self, article: dict[str, Any], recent_titles: list[str]) -> str:
         recent_block = "\n".join(f"- {title}" for title in recent_titles[:150]) if recent_titles else "(None)"
@@ -124,7 +131,7 @@ class GeminiNewsProcessor:
     ) -> dict[str, Any] | None:
         """
         Evaluate, deduplicate, categorize, and translate an article into Burmese.
-        Automatically rotates across all configured API keys on 429/503 responses.
+        Automatically rotates across all configured API keys on rate-limit/auth/503 responses.
         """
         user_prompt = self._build_user_prompt(article, recent_titles)
         total_keys = len(self.api_keys)
@@ -161,7 +168,7 @@ class GeminiNewsProcessor:
                 last_error = exc
                 if _is_rotatable_error(exc):
                     logger.warning(
-                        "Gemini key #%d/%d hit rate limit or 503 (%s). Rotating to next key (attempt %d/%d).",
+                        "Gemini key #%d/%d failed (%s). Rotating to next key (attempt %d/%d).",
                         key_idx + 1,
                         total_keys,
                         type(exc).__name__,
