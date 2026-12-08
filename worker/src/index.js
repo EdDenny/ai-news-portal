@@ -1,6 +1,6 @@
 /**
  * Cloudflare Worker Backend & Telegram Approval Bot
- * Zero-dependency ES Module Worker for AI News Portal
+ * Supports instant publish on Telegram approval + async Render TTS audio callback.
  */
 
 const VALID_CATEGORIES = new Set(["Myanmar", "Tech", "World"]);
@@ -12,9 +12,6 @@ const CORS_HEADERS = {
   "Access-Control-Max-Age": "86400",
 };
 
-/**
- * Create a JSON Response with CORS headers.
- */
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -25,9 +22,6 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-/**
- * Constant-time string comparison using SHA-256 digests to prevent timing attacks.
- */
 async function timingSafeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string") {
     return false;
@@ -46,9 +40,6 @@ async function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
-/**
- * Escape HTML special characters for Telegram HTML parse mode.
- */
 function escapeHtml(text) {
   if (text === null || text === undefined) return "";
   return String(text)
@@ -57,9 +48,6 @@ function escapeHtml(text) {
     .replace(/>/g, "&gt;");
 }
 
-/**
- * Validate internal automation API secret header.
- */
 async function verifyApiSecret(request, env) {
   if (!env.API_SECRET) {
     return false;
@@ -68,9 +56,6 @@ async function verifyApiSecret(request, env) {
   return timingSafeEqual(provided, env.API_SECRET);
 }
 
-/**
- * Build Telegram HTML preview message for an article.
- */
 function buildTelegramMessageHtml(article, statusFooter = "") {
   const categoryTag = `#${escapeHtml(article.category)}`;
   const sourceName = escapeHtml(article.source_name);
@@ -99,9 +84,6 @@ function buildTelegramMessageHtml(article, statusFooter = "") {
   return message;
 }
 
-/**
- * Call Telegram Bot API method.
- */
 async function callTelegramApi(env, method, body) {
   const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`;
   const response = await fetch(url, {
@@ -117,8 +99,34 @@ async function callTelegramApi(env, method, body) {
 }
 
 /**
+ * Trigger Render server asynchronously to synthesize & upload MP3 after approval.
+ */
+async function triggerRenderAudioGeneration(env, articleId) {
+  const renderUrl = (env.RENDER_AUDIO_URL || "").trim();
+  if (!renderUrl || !env.API_SECRET) {
+    console.warn("RENDER_AUDIO_URL not configured; skipping async TTS generation.");
+    return;
+  }
+  try {
+    const resp = await fetch(renderUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Secret": env.API_SECRET,
+      },
+      body: JSON.stringify({ article_id: articleId }),
+    });
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => "");
+      console.error(`Render audio trigger failed (${resp.status}): ${txt}`);
+    }
+  } catch (err) {
+    console.error("Failed to trigger Render audio generation:", err);
+  }
+}
+
+/**
  * Route 1: POST /api/check-url
- * Checks if url_hash already exists and returns English titles from the last 24 hours.
  */
 async function handleCheckUrl(request, env) {
   if (!(await verifyApiSecret(request, env))) {
@@ -165,7 +173,6 @@ async function handleCheckUrl(request, env) {
 
 /**
  * Route 2: POST /api/draft
- * Inserts a pending article into D1 and notifies the Telegram admin with Approve/Reject buttons.
  */
 async function handleCreateDraft(request, env) {
   if (!(await verifyApiSecret(request, env))) {
@@ -272,10 +279,43 @@ async function handleCreateDraft(request, env) {
 }
 
 /**
- * Route 3: POST /webhook/telegram
- * Handles Telegram inline keyboard approval and rejection callbacks.
+ * Route 3: POST /api/article/:id/audio (Requires X-API-Secret)
+ * Attaches generated MP3 URL to an approved article once TTS finishes.
  */
-async function handleTelegramWebhook(request, env) {
+async function handleAttachAudio(articleId, request, env) {
+  if (!(await verifyApiSecret(request, env))) {
+    return jsonResponse({ error: "Unauthorized" }, 401);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON payload" }, 400);
+  }
+
+  const audioUrl = typeof body.audio_url === "string" ? body.audio_url.trim() : "";
+  if (!audioUrl) {
+    return jsonResponse({ error: "Missing required field: audio_url" }, 400);
+  }
+
+  const res = await env.DB.prepare(
+    "UPDATE articles SET audio_url = ? WHERE id = ?"
+  )
+    .bind(audioUrl, articleId)
+    .run();
+
+  if (!res.meta?.changes) {
+    return jsonResponse({ error: "Article not found" }, 404);
+  }
+
+  return jsonResponse({ success: true, id: articleId, audio_url: audioUrl });
+}
+
+/**
+ * Route 4: POST /webhook/telegram
+ */
+async function handleTelegramWebhook(request, env, ctx) {
   if (env.TELEGRAM_WEBHOOK_SECRET) {
     const tokenHeader = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
     const isValidToken = await timingSafeEqual(tokenHeader, env.TELEGRAM_WEBHOOK_SECRET);
@@ -346,16 +386,25 @@ async function handleTelegramWebhook(request, env) {
       .bind(publishedAt, articleId)
       .run();
 
+    // Trigger Render async TTS generation in background if audio isn't attached yet
+    if (!article.audio_url && ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(triggerRenderAudioGeneration(env, articleId));
+    }
+
     await callTelegramApi(env, "answerCallbackQuery", {
       callback_query_id: callbackQuery.id,
-      text: "Published live!",
+      text: "Published live! Generating audio...",
     });
+
+    const footer = article.audio_url
+      ? "✅ <b>APPROVED &amp; PUBLISHED LIVE</b>"
+      : "✅ <b>APPROVED &amp; PUBLISHED LIVE</b>\n🔊 <i>Generating Burmese audio in background...</i>";
 
     if (chatId && messageId) {
       await callTelegramApi(env, "editMessageText", {
         chat_id: chatId,
         message_id: messageId,
-        text: buildTelegramMessageHtml(article, "✅ <b>APPROVED & PUBLISHED LIVE</b>"),
+        text: buildTelegramMessageHtml(article, footer),
         parse_mode: "HTML",
         disable_web_page_preview: false,
         reply_markup: { inline_keyboard: [] },
@@ -394,8 +443,7 @@ async function handleTelegramWebhook(request, env) {
 }
 
 /**
- * Route 4: GET /api/news
- * Public paginated news feed with category and search filtering.
+ * Route 5: GET /api/news
  */
 async function handleGetNews(request, env) {
   const url = new URL(request.url);
@@ -456,13 +504,12 @@ async function handleGetNews(request, env) {
 }
 
 /**
- * Route 5: GET /api/news/:id
- * Public endpoint returning a single approved article.
+ * Route 6: GET /api/news/:id
  */
 async function handleGetSingleArticle(articleId, env) {
   const article = await env.DB.prepare(
     `SELECT
-       id, source_url, source_name, category,
+       id, url_hash, source_url, source_name, category,
        title_en, title_mm, summary_mm, content_mm,
        image_url, audio_url, status, published_at, created_at
      FROM articles
@@ -501,8 +548,13 @@ export default {
         return await handleCreateDraft(request, env);
       }
 
+      const audioAttachMatch = pathname.match(/^\/api\/article\/(\d+)\/audio$/);
+      if (request.method === "POST" && audioAttachMatch) {
+        return await handleAttachAudio(Number(audioAttachMatch[1]), request, env);
+      }
+
       if (request.method === "POST" && pathname === "/webhook/telegram") {
-        return await handleTelegramWebhook(request, env);
+        return await handleTelegramWebhook(request, env, ctx);
       }
 
       if (request.method === "GET" && pathname === "/api/news") {
