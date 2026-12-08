@@ -1,7 +1,7 @@
 """
 Main Automation Pipeline Orchestrator for AI News Portal.
-Coordinates RSS fetching, D1 duplicate checks, Gemini translation, edge-tts R2 upload,
-and Telegram draft submission with rate pacing and per-article error recovery.
+Coordinates RSS fetching, D1 duplicate checks, Gemini translation, on-demand og:image scraping,
+edge-tts audio upload, and Telegram draft submission with rate pacing.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 import requests
 
 from gemini_processor import GeminiNewsProcessor
-from rss_fetcher import fetch_recent_articles
+from rss_fetcher import fetch_recent_articles, scrape_og_image_for_url
 from tts_uploader import TTSR2Uploader
 
 logging.basicConfig(
@@ -136,6 +136,10 @@ def run_pipeline() -> int:
                 logger.warning("Gemini returned empty Burmese content for: %s", title_en)
                 continue
 
+            image_url = article.get("image_url")
+            if not image_url:
+                image_url = scrape_og_image_for_url(article["source_url"])
+
             audio_url = tts_uploader.generate_and_upload(
                 url_hash=url_hash,
                 title_mm=gemini_result["title_mm"],
@@ -151,7 +155,7 @@ def run_pipeline() -> int:
                 "title_mm": gemini_result["title_mm"],
                 "summary_mm": gemini_result["summary_mm"],
                 "content_mm": gemini_result["content_mm"],
-                "image_url": article.get("image_url"),
+                "image_url": image_url,
                 "audio_url": audio_url,
             }
 

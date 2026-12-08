@@ -1,5 +1,5 @@
 """
-RSS Feed Fetcher, 12-Hour UTC Freshness Filter, og:image Scraper & SHA-256 Hasher.
+Fast Concurrent RSS Feed Fetcher, 12-Hour UTC Freshness Filter, SHA-256 Hasher & On-Demand og:image Scraper.
 """
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ import calendar
 import hashlib
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -108,10 +109,14 @@ def extract_rss_image(entry: Any) -> str | None:
     return None
 
 
-def scrape_og_image(session: requests.Session, article_url: str, timeout: int = 8) -> str | None:
-    """Scrape og:image or twitter:image meta tag from the target article page."""
+def scrape_og_image_for_url(article_url: str, timeout: int = 6) -> str | None:
+    """Scrape og:image or twitter:image meta tag on demand for a single approved/selected article."""
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+    }
     try:
-        resp = session.get(article_url, timeout=timeout, allow_redirects=True)
+        resp = requests.get(article_url, headers=headers, timeout=timeout, allow_redirects=True)
         resp.raise_for_status()
         content_type = (resp.headers.get("Content-Type") or "").lower()
         if "text/html" not in content_type and "application/xhtml" not in content_type:
@@ -150,79 +155,88 @@ def extract_entry_body(entry: Any) -> str:
     return combined[:4000]
 
 
-def fetch_recent_articles(
-    feeds_path: str | Path,
-    max_age_hours: int = 12,
-    feed_timeout: int = 15,
+def _fetch_single_feed(
+    feed_cfg: dict[str, str],
+    cutoff_utc: datetime,
+    feed_timeout: int,
 ) -> list[dict[str, Any]]:
-    """
-    Fetch all configured RSS feeds and return normalized articles published within `max_age_hours`.
-    """
-    feeds_file = Path(feeds_path)
-    with feeds_file.open("r", encoding="utf-8") as f:
-        feeds: list[dict[str, str]] = json.load(f)
+    source_name = feed_cfg["name"]
+    feed_url = feed_cfg["url"]
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8",
+    }
 
-    now_utc = datetime.now(timezone.utc)
-    cutoff_utc = now_utc - timedelta(hours=max_age_hours)
+    try:
+        response = requests.get(feed_url, headers=headers, timeout=feed_timeout)
+        response.raise_for_status()
+        parsed_feed = feedparser.parse(response.content)
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch feed %s: %s", source_name, exc)
+        return []
+    except Exception as exc:
+        logger.warning("Failed to parse feed %s: %s", source_name, exc)
+        return []
 
-    session = requests.Session()
-    session.headers.update(
-        {
-            "User-Agent": USER_AGENT,
-            "Accept": "application/rss+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8",
-        }
-    )
-
-    articles_by_hash: dict[str, dict[str, Any]] = {}
-
-    for feed_cfg in feeds:
-        source_name = feed_cfg["name"]
-        feed_url = feed_cfg["url"]
-        logger.info("Fetching RSS feed: %s (%s)", source_name, feed_url)
-
-        try:
-            response = session.get(feed_url, timeout=feed_timeout)
-            response.raise_for_status()
-            parsed_feed = feedparser.parse(response.content)
-        except requests.RequestException as exc:
-            logger.warning("Failed to fetch feed %s: %s", source_name, exc)
-            continue
-        except Exception as exc:
-            logger.warning("Failed to parse feed %s: %s", source_name, exc)
+    results: list[dict[str, Any]] = []
+    for entry in parsed_feed.entries:
+        raw_link = (entry.get("link") or "").strip()
+        title_en = strip_html(entry.get("title") or "").strip()
+        if not raw_link or not title_en:
             continue
 
-        kept_from_feed = 0
-        for entry in parsed_feed.entries:
-            raw_link = (entry.get("link") or "").strip()
-            title_en = strip_html(entry.get("title") or "").strip()
-            if not raw_link or not title_en:
-                continue
+        published_dt = parse_entry_published_utc(entry)
+        if published_dt is None or published_dt < cutoff_utc:
+            continue
 
-            published_dt = parse_entry_published_utc(entry)
-            if published_dt is None or published_dt < cutoff_utc:
-                continue
+        normalized = normalize_url(raw_link)
+        url_digest = hash_url(normalized)
 
-            normalized = normalize_url(raw_link)
-            url_digest = hash_url(normalized)
-            if url_digest in articles_by_hash:
-                continue
-
-            image_url = extract_rss_image(entry)
-            if not image_url:
-                image_url = scrape_og_image(session, normalized, timeout=8)
-
-            articles_by_hash[url_digest] = {
+        results.append(
+            {
                 "url_hash": url_digest,
                 "source_url": normalized,
                 "source_name": source_name,
                 "title_en": title_en,
                 "excerpt_en": extract_entry_body(entry),
-                "image_url": image_url,
+                "image_url": extract_rss_image(entry),
                 "published_at_utc": published_dt.isoformat(),
             }
-            kept_from_feed += 1
+        )
 
-        logger.info("Kept %d fresh articles (<%dh) from %s", kept_from_feed, max_age_hours, source_name)
+    logger.info("Fetched %s: %d fresh articles", source_name, len(results))
+    return results
+
+
+def fetch_recent_articles(
+    feeds_path: str | Path,
+    max_age_hours: int = 12,
+    feed_timeout: int = 10,
+    max_workers: int = 10,
+) -> list[dict[str, Any]]:
+    """
+    Concurrently fetch all configured RSS feeds and return normalized articles
+    published within `max_age_hours` (without slow per-article og:image scraping).
+    """
+    feeds_file = Path(feeds_path)
+    with feeds_file.open("r", encoding="utf-8") as f:
+        feeds: list[dict[str, str]] = json.load(f)
+
+    cutoff_utc = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
+    articles_by_hash: dict[str, dict[str, Any]] = {}
+
+    logger.info("Fetching %d RSS feeds concurrently...", len(feeds))
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [
+            executor.submit(_fetch_single_feed, feed_cfg, cutoff_utc, feed_timeout)
+            for feed_cfg in feeds
+        ]
+        for future in as_completed(futures):
+            try:
+                for item in future.result():
+                    articles_by_hash.setdefault(item["url_hash"], item)
+            except Exception as exc:
+                logger.warning("Feed worker error: %s", exc)
 
     articles = sorted(
         articles_by_hash.values(),
