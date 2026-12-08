@@ -1,0 +1,59 @@
+name: AI News Aggregation & Burmese TTS Pipeline
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ai-news-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-news-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'automation/requirements.txt'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r automation/requirements.txt
+
+      - name: Run AI News & Burmese TTS pipeline
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+          API_SECRET: ${{ secrets.API_SECRET }}
+          SITE_PUBLIC_URL: ${{ secrets.SITE_PUBLIC_URL }}
+          TTS_VOICE: ${{ secrets.TTS_VOICE }}
+          MAX_ARTICLES_PER_RUN: ${{ secrets.MAX_ARTICLES_PER_RUN }}
+        run: python automation/main.py
+
+      - name: Commit and push generated audio files for Cloudflare Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -d "frontend/audio" ]; then
+            git add frontend/audio
+            if ! git diff --cached --quiet; then
+              git commit -m "Add generated Burmese news audio [skip ci]"
+              git pull --rebase origin main || true
+              git push origin HEAD:main
+            fi
+          fi
