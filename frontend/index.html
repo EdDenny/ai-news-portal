@@ -6,7 +6,6 @@
   <title>AI News Myanmar — မြန်မာနှင့် နိုင်ငံတကာ အသံထွက်သတင်းများ</title>
   <meta name="description" content="မြန်မာ၊ နည်းပညာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများကို မြန်မာဘာသာဖြင့် ဖတ်ရှုနားဆင်နိုင်သည့် AI သတင်းပေါ်တယ်" />
 
-  <!-- Google Fonts: Noto Sans Myanmar + Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -14,7 +13,6 @@
     rel="stylesheet"
   />
 
-  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -39,10 +37,8 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body class="bg-obsidian text-slate-100 antialiased min-h-screen flex flex-col">
-  <!-- Sticky Header -->
   <header class="sticky top-0 z-40 bg-obsidian/90 backdrop-blur-md border-b border-borderDark">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <!-- Top Bar: Logo, Date, Search -->
       <div class="py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div class="flex items-center justify-between gap-4">
           <a href="./" class="flex items-center gap-3 group">
@@ -60,7 +56,6 @@
           </a>
         </div>
 
-        <!-- Search Input -->
         <div class="relative w-full md:w-80 lg:w-96">
           <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -87,7 +82,6 @@
         </div>
       </div>
 
-      <!-- Category Filter Pills -->
       <nav aria-label="သတင်းအမျိုးအစားများ" class="pb-3.5 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
         <div id="category-pills" class="flex items-center gap-2">
           <button type="button" data-category="All" class="category-pill active">အားလုံး</button>
@@ -100,19 +94,15 @@
     </div>
   </header>
 
-  <!-- Main Content -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    <!-- Status / Error Banner -->
     <div id="status-banner" class="hidden mb-6 rounded-xl border border-red-500/30 bg-red-950/40 px-4 py-3 text-sm text-red-200"></div>
 
-    <!-- News Grid (3 cols desktop / 2 cols tablet / 1 col mobile) -->
     <section
       id="news-grid"
       aria-live="polite"
       class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
     ></section>
 
-    <!-- Empty State -->
     <div id="empty-state" class="hidden py-20 text-center">
       <div class="mx-auto w-14 h-14 rounded-2xl bg-surface border border-borderDark flex items-center justify-center mb-4 text-slate-400">
         <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
@@ -123,7 +113,6 @@
       <p class="text-sm text-slate-400 mt-1">အခြားအမျိုးအစား သို့မဟုတ် ရှာဖွေမှုစကားလုံးဖြင့် ပြန်လည်ရှာဖွေကြည့်ပါ။</p>
     </div>
 
-    <!-- Pagination Controls -->
     <nav
       id="pagination"
       aria-label="စာမျက်နှာရွေးချယ်ရန်"
@@ -147,11 +136,10 @@
     </nav>
   </main>
 
-  <!-- Footer -->
   <footer class="border-t border-borderDark bg-surface/40 py-6 mt-12">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
       <p>© <span id="footer-year"></span> AI News Myanmar — Automated Burmese News &amp; Audio Portal</p>
-      <p>Powered by Cloudflare Pages, Workers, D1 &amp; R2</p>
+      <p>Powered by Cloudflare Pages, Workers &amp; D1</p>
     </div>
   </footer>
 
@@ -167,7 +155,6 @@
       id="modal-panel"
       class="relative w-full max-w-3xl max-h-[90vh] bg-surface border border-borderDark rounded-2xl shadow-2xl overflow-hidden flex flex-col"
     >
-      <!-- Modal Top Bar -->
       <div class="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-borderDark bg-obsidian/90">
         <div class="flex items-center gap-2.5 min-w-0">
           <span id="modal-category" class="badge"></span>
@@ -185,7 +172,6 @@
         </button>
       </div>
 
-      <!-- Modal Scrollable Content -->
       <div id="modal-scroll-body" class="overflow-y-auto flex-1">
         <div class="w-full aspect-video bg-obsidian overflow-hidden">
           <img
@@ -196,18 +182,25 @@
           />
         </div>
 
-        <!-- Sticky Audio Player inside Reader Modal -->
+        <!-- Sticky Audio Player + Speed Controls -->
         <div id="modal-audio-wrapper" class="sticky top-0 z-10 px-5 sm:px-7 py-3 bg-obsidian/95 backdrop-blur-md border-b border-borderDark">
-          <div class="flex items-center gap-2 text-xs text-emerald-400 font-medium mb-1.5">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-            </svg>
-            <span>သတင်းအသံဖိုင် နားဆင်ရန်</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <div class="flex items-center gap-2 text-xs text-emerald-400 font-medium">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+              </svg>
+              <span>သတင်းအသံဖိုင် နားဆင်ရန်</span>
+            </div>
+            <div class="flex items-center gap-1" id="modal-speed-controls" aria-label="အသံအမြန်နှုန်း">
+              <button type="button" data-speed="0.75" class="speed-btn">0.75x</button>
+              <button type="button" data-speed="1" class="speed-btn active">1x</button>
+              <button type="button" data-speed="1.25" class="speed-btn">1.25x</button>
+              <button type="button" data-speed="1.5" class="speed-btn">1.5x</button>
+            </div>
           </div>
           <audio id="modal-audio" controls preload="metadata" class="custom-audio w-full"></audio>
         </div>
 
-        <!-- Article Body -->
         <article class="px-5 sm:px-7 py-6">
           <p id="modal-date" class="text-xs text-slate-400 mb-3"></p>
           <h2 id="modal-title" class="text-xl sm:text-2xl font-bold text-white burmese-heading mb-5"></h2>

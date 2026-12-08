@@ -1,6 +1,7 @@
 """
-Lightweight Zero-Dependency HTTP Trigger Server for Render.com Free Web Service.
-Allows cron-job.org to trigger `automation/main.py` every 30 minutes via GET/POST /run.
+HTTP Trigger Server for Render.com Free Web Service.
+- GET/POST /run?secret=...        : Runs the fast news draft pipeline.
+- POST /generate-audio            : Generates MP3 audio for an approved article and attaches it via Worker API.
 """
 
 from __future__ import annotations
@@ -14,7 +15,10 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+import requests
+
 from main import run_pipeline
+from tts_uploader import TTSR2Uploader
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,6 +28,7 @@ logging.basicConfig(
 logger = logging.getLogger("render_server")
 
 _pipeline_lock = threading.Lock()
+_audio_lock = threading.Lock()
 _state = {
     "running": False,
     "last_started_at": None,
@@ -43,6 +48,50 @@ def _run_in_background() -> None:
         _state["last_finished_at"] = datetime.now(timezone.utc).isoformat()
         _state["running"] = False
         _pipeline_lock.release()
+
+
+def _generate_audio_for_article(article_id: int) -> None:
+    worker_base_url = os.getenv("WORKER_BASE_URL", "").strip().rstrip("/")
+    api_secret = os.getenv("API_SECRET", "").strip()
+    if not worker_base_url or not api_secret:
+        logger.error("Missing WORKER_BASE_URL or API_SECRET for audio generation.")
+        return
+
+    with _audio_lock:
+        try:
+            logger.info("Fetching approved article #%d for TTS audio generation...", article_id)
+            get_resp = requests.get(f"{worker_base_url}/api/news/{article_id}", timeout=20)
+            get_resp.raise_for_status()
+            article = get_resp.json()
+
+            if article.get("audio_url"):
+                logger.info("Article #%d already has audio_url; skipping.", article_id)
+                return
+
+            url_hash = article.get("url_hash") or f"id_{article_id}"
+            title_mm = article.get("title_mm") or ""
+            content_mm = article.get("content_mm") or article.get("summary_mm") or ""
+
+            uploader = TTSR2Uploader()
+            audio_url = uploader.generate_and_upload(
+                url_hash=url_hash,
+                title_mm=title_mm,
+                content_mm=content_mm,
+            )
+
+            patch_resp = requests.post(
+                f"{worker_base_url}/api/article/{article_id}/audio",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-API-Secret": api_secret,
+                },
+                json={"audio_url": audio_url},
+                timeout=20,
+            )
+            patch_resp.raise_for_status()
+            logger.info("Successfully attached audio to article #%d: %s", article_id, audio_url)
+        except Exception as exc:
+            logger.exception("Failed to generate/attach audio for article #%d: %s", article_id, exc)
 
 
 class TriggerHandler(BaseHTTPRequestHandler):
@@ -87,6 +136,25 @@ class TriggerHandler(BaseHTTPRequestHandler):
             thread.start()
 
             self._send_json(202, {"status": "started", "started_at": _state["last_started_at"]})
+            return
+
+        if path == "/generate-audio" and self.command == "POST":
+            if not self._is_authorized(query_params):
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+
+            try:
+                content_len = int(self.headers.get("Content-Length", "0"))
+                raw_body = self.rfile.read(content_len) if content_len > 0 else b"{}"
+                data = json.loads(raw_body.decode("utf-8"))
+                article_id = int(data["article_id"])
+            except Exception:
+                self._send_json(400, {"error": "Invalid JSON or missing integer article_id"})
+                return
+
+            thread = threading.Thread(target=_generate_audio_for_article, args=(article_id,), daemon=True)
+            thread.start()
+            self._send_json(202, {"status": "audio_generation_started", "article_id": article_id})
             return
 
         self._send_json(404, {"error": "Not Found"})

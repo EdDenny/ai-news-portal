@@ -15,7 +15,6 @@ body {
   background-color: var(--bg-obsidian);
 }
 
-/* Optimized Burmese Line Height for Headings & Body */
 .burmese-heading {
   line-height: 1.65;
   letter-spacing: 0.01em;
@@ -42,7 +41,6 @@ body {
   line-height: 1.85;
 }
 
-/* Category Filter Pills */
 .category-pill {
   padding: 0.42rem 1rem;
   border-radius: 9999px;
@@ -69,7 +67,6 @@ body {
   box-shadow: 0 4px 14px rgba(16, 185, 129, 0.25);
 }
 
-/* Category Badges */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -98,7 +95,6 @@ body {
   border: 1px solid rgba(99, 102, 241, 0.35);
 }
 
-/* News Card Hover Elevation */
 .news-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-dark);
@@ -139,7 +135,30 @@ body {
   font-size: 12px;
 }
 
-/* Skeleton Shimmer */
+/* Audio Playback Speed Pill Buttons */
+.speed-btn {
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #94A3B8;
+  background-color: #0B0F19;
+  border: 1px solid #1F2937;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+
+.speed-btn:hover {
+  color: #F8FAFC;
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.speed-btn.active {
+  color: #0B0F19;
+  background-color: #10B981;
+  border-color: #10B981;
+}
+
 @keyframes shimmer {
   0% {
     background-position: -400px 0;
@@ -155,7 +174,6 @@ body {
   animation: shimmer 1.4s infinite linear;
 }
 
-/* Hide Horizontal Scrollbar on Mobile Category Bar */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -165,7 +183,6 @@ body {
   scrollbar-width: none;
 }
 
-/* Custom Dark Scrollbar for Modal */
 #modal-scroll-body::-webkit-scrollbar {
   width: 8px;
 }

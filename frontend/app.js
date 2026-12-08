@@ -1,7 +1,7 @@
-﻿/**
+/**
  * AI News Myanmar — Frontend Application
- * Fetches paginated articles from Cloudflare Worker API, handles category filters,
- * debounced search, single-active HTML5 audio playback, and full-article reader modal.
+ * Supports instant text+image publishing, pending audio indicator,
+ * single-active HTML5 audio playback, and user-adjustable playback speed (0.75x - 1.5x).
  */
 
 const API_BASE_URL = "https://ai-news-portal-api.www-goodguys.workers.dev";
@@ -38,9 +38,9 @@ const state = {
   totalPages: 1,
   articles: [],
   isLoading: false,
+  playbackRate: 1,
 };
 
-// DOM Elements
 const els = {
   currentDateMm: document.getElementById("current-date-mm"),
   footerYear: document.getElementById("footer-year"),
@@ -63,6 +63,7 @@ const els = {
   modalImage: document.getElementById("modal-image"),
   modalAudioWrapper: document.getElementById("modal-audio-wrapper"),
   modalAudio: document.getElementById("modal-audio"),
+  modalSpeedControls: document.getElementById("modal-speed-controls"),
   modalDate: document.getElementById("modal-date"),
   modalTitle: document.getElementById("modal-title"),
   modalContent: document.getElementById("modal-content"),
@@ -70,17 +71,11 @@ const els = {
   modalSourceLink: document.getElementById("modal-source-link"),
 };
 
-/**
- * Convert ASCII digits to Myanmar digits.
- */
 function toMyanmarDigits(input) {
   const map = ["၀", "၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉"];
   return String(input).replace(/\d/g, (d) => map[Number(d)]);
 }
 
-/**
- * Format current local date in natural Burmese.
- */
 function renderBurmeseCurrentDate() {
   const now = new Date();
   const days = ["တနင်္ဂနွေ", "တနင်္လာ", "အင်္ဂါ", "ဗုဒ္ဓဟူး", "ကြာသပတေး", "သောကြာ", "စနေ"];
@@ -103,9 +98,6 @@ function renderBurmeseCurrentDate() {
   els.footerYear.textContent = String(now.getFullYear());
 }
 
-/**
- * Format ISO timestamp into readable Burmese date & time.
- */
 function formatPublishedTime(isoString) {
   if (!isoString) return "";
   const date = new Date(isoString);
@@ -126,9 +118,6 @@ function formatPublishedTime(isoString) {
   });
 }
 
-/**
- * Safely escape HTML text.
- */
 function escapeHtml(value) {
   if (value === null || value === undefined) return "";
   return String(value)
@@ -140,14 +129,27 @@ function escapeHtml(value) {
 }
 
 /**
- * Single active audio playback enforcement:
- * Pausing all other <audio> elements whenever one starts playing.
+ * Apply playback rate to all audio elements and sync active speed buttons.
+ */
+function setGlobalPlaybackRate(rate) {
+  state.playbackRate = rate;
+  document.querySelectorAll("audio").forEach((audioEl) => {
+    audioEl.playbackRate = rate;
+  });
+  document.querySelectorAll("button[data-speed]").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.speed) === rate);
+  });
+}
+
+/**
+ * Single active audio playback enforcement + apply chosen speed on play.
  */
 document.addEventListener(
   "play",
   (event) => {
     const target = event.target;
     if (target && target.tagName === "AUDIO") {
+      target.playbackRate = state.playbackRate;
       document.querySelectorAll("audio").forEach((audioEl) => {
         if (audioEl !== target && !audioEl.paused) {
           audioEl.pause();
@@ -158,9 +160,6 @@ document.addEventListener(
   true
 );
 
-/**
- * Render loading skeleton cards.
- */
 function renderSkeletons(count = 6) {
   els.emptyState.classList.add("hidden");
   els.pagination.classList.add("hidden");
@@ -184,9 +183,18 @@ function renderSkeletons(count = 6) {
     .join("");
 }
 
-/**
- * Render news cards into the grid.
- */
+function buildSpeedButtonsHtml(activeRate) {
+  const speeds = [0.75, 1, 1.25, 1.5];
+  return speeds
+    .map(
+      (spd) =>
+        `<button type="button" data-speed="${spd}" class="speed-btn ${
+          spd === activeRate ? "active" : ""
+        }">${spd}x</button>`
+    )
+    .join("");
+}
+
 function renderArticles(articles) {
   if (!articles.length) {
     els.newsGrid.innerHTML = "";
@@ -207,15 +215,25 @@ function renderArticles(articles) {
       const publishedLabel = escapeHtml(formatPublishedTime(article.published_at || article.created_at));
       const audioBlock = article.audio_url
         ? `
-          <div class="mt-4 pt-3 border-t border-borderDark/80" data-no-modal="true">
+          <div class="mt-4 pt-3 border-t border-borderDark/80 space-y-2" data-no-modal="true">
             <audio
               controls
               preload="none"
               src="${escapeHtml(article.audio_url)}"
               class="custom-audio w-full"
             ></audio>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] text-slate-400">အသံအမြန်နှုန်း:</span>
+              <div class="flex items-center gap-1">
+                ${buildSpeedButtonsHtml(state.playbackRate)}
+              </div>
+            </div>
           </div>`
-        : "";
+        : `
+          <div class="mt-4 pt-3 border-t border-borderDark/80 flex items-center gap-2 text-xs text-slate-400">
+            <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>အသံဖိုင် ပြင်ဆင်နေဆဲ...</span>
+          </div>`;
 
       return `
         <article class="news-card group" data-article-id="${article.id}">
@@ -277,9 +295,6 @@ function renderArticles(articles) {
     .join("");
 }
 
-/**
- * Update pagination bar and results summary.
- */
 function renderPagination() {
   els.resultsCount.textContent = `စုစုပေါင်း သတင်း ${toMyanmarDigits(state.total)} ပုဒ်`;
 
@@ -294,9 +309,6 @@ function renderPagination() {
   els.nextPageBtn.disabled = state.page >= state.totalPages;
 }
 
-/**
- * Fetch articles from Cloudflare Worker GET /api/news.
- */
 async function loadNews() {
   state.isLoading = true;
   els.statusBanner.classList.add("hidden");
@@ -336,9 +348,6 @@ async function loadNews() {
   }
 }
 
-/**
- * Open full-article reader modal.
- */
 async function openArticleModal(articleId) {
   let article = state.articles.find((a) => Number(a.id) === Number(articleId));
 
@@ -378,6 +387,7 @@ async function openArticleModal(articleId) {
   if (article.audio_url) {
     els.modalAudioWrapper.classList.remove("hidden");
     els.modalAudio.src = article.audio_url;
+    els.modalAudio.playbackRate = state.playbackRate;
   } else {
     els.modalAudioWrapper.classList.add("hidden");
     els.modalAudio.pause();
@@ -399,9 +409,6 @@ async function openArticleModal(articleId) {
   document.body.style.overflow = "hidden";
 }
 
-/**
- * Close full-article reader modal and pause modal audio.
- */
 function closeArticleModal() {
   els.modalAudio.pause();
   els.modal.classList.add("hidden");
@@ -409,11 +416,7 @@ function closeArticleModal() {
   document.body.style.overflow = "";
 }
 
-/**
- * Wire up all UI event listeners.
- */
 function setupEventListeners() {
-  // Category filter pills
   els.categoryPills.addEventListener("click", (event) => {
     const btn = event.target.closest("button[data-category]");
     if (!btn) return;
@@ -429,7 +432,6 @@ function setupEventListeners() {
     loadNews();
   });
 
-  // Debounced search input
   let searchTimer = null;
   els.searchInput.addEventListener("input", () => {
     const value = els.searchInput.value.trim();
@@ -453,7 +455,6 @@ function setupEventListeners() {
     loadNews();
   });
 
-  // Pagination buttons
   els.prevPageBtn.addEventListener("click", () => {
     if (state.page > 1 && !state.isLoading) {
       state.page -= 1;
@@ -470,14 +471,23 @@ function setupEventListeners() {
     }
   });
 
-  // Open modal on card image / headline / read-more click
+  // Global speed button click handler (works on both cards & modal)
+  document.addEventListener("click", (event) => {
+    const speedBtn = event.target.closest("button[data-speed]");
+    if (!speedBtn) return;
+    const rate = Number(speedBtn.dataset.speed);
+    if (Number.isFinite(rate) && rate > 0) {
+      setGlobalPlaybackRate(rate);
+    }
+  });
+
   els.newsGrid.addEventListener("click", (event) => {
+    if (event.target.closest("button[data-speed]")) return;
     const trigger = event.target.closest("[data-open-article]");
     if (!trigger) return;
     openArticleModal(Number(trigger.dataset.openArticle));
   });
 
-  // Close modal via close button, backdrop click, or ESC key
   els.modalCloseBtn.addEventListener("click", closeArticleModal);
 
   els.modal.addEventListener("click", (event) => {
@@ -493,8 +503,6 @@ function setupEventListeners() {
   });
 }
 
-// Initialize application
 renderBurmeseCurrentDate();
 setupEventListeners();
 loadNews();
-

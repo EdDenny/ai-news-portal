@@ -1,7 +1,7 @@
 """
-Main Automation Pipeline Orchestrator for AI News Portal.
-Coordinates RSS fetching, D1 duplicate checks, Gemini translation, on-demand og:image scraping,
-edge-tts audio upload, and Telegram draft submission with rate pacing.
+Main Automation Pipeline Orchestrator (Fast Text + Image Drafts First).
+Generates Burmese translation + og:image and submits to Telegram immediately;
+TTS audio is generated asynchronously after Telegram approval.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import requests
 
 from gemini_processor import GeminiNewsProcessor
 from rss_fetcher import fetch_recent_articles, scrape_og_image_for_url
-from tts_uploader import TTSR2Uploader
 
 logging.basicConfig(
     level=logging.INFO,
@@ -26,7 +25,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("pipeline")
 
-RATE_PACE_SECONDS = 5
+RATE_PACE_SECONDS = 3
 
 
 class WorkerClient:
@@ -80,7 +79,6 @@ def run_pipeline() -> int:
     try:
         worker = WorkerClient(worker_base_url, api_secret)
         gemini = GeminiNewsProcessor()
-        tts_uploader = TTSR2Uploader()
     except Exception as exc:
         logger.error("Pipeline initialization failed: %s", exc)
         return 1
@@ -140,12 +138,7 @@ def run_pipeline() -> int:
             if not image_url:
                 image_url = scrape_og_image_for_url(article["source_url"])
 
-            audio_url = tts_uploader.generate_and_upload(
-                url_hash=url_hash,
-                title_mm=gemini_result["title_mm"],
-                content_mm=gemini_result["content_mm"],
-            )
-
+            # Submit immediately with audio_url=None; audio is generated after Telegram approval
             draft_payload = {
                 "url_hash": url_hash,
                 "source_url": article["source_url"],
@@ -156,7 +149,7 @@ def run_pipeline() -> int:
                 "summary_mm": gemini_result["summary_mm"],
                 "content_mm": gemini_result["content_mm"],
                 "image_url": image_url,
-                "audio_url": audio_url,
+                "audio_url": None,
             }
 
             draft_resp = worker.submit_draft(draft_payload)
@@ -164,7 +157,7 @@ def run_pipeline() -> int:
             session_titles.append(title_en)
 
             logger.info(
-                "Draft #%s submitted to Telegram (%d/%d): [%s] %s",
+                "Draft #%s sent to Telegram (%d/%d): [%s] %s",
                 draft_resp.get("id"),
                 submitted_count,
                 max_articles_per_run,

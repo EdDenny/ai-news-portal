@@ -1,5 +1,5 @@
 """
-Gemini Multi-Key Rotation Engine, Topic Filter, Deduplicator & Burmese Translator.
+Gemini Multi-Key Rotation Engine, Topic Filter, Deduplicator & Professional Burmese Journalist Translator.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
-SYSTEM_INSTRUCTION = """You are a senior Burmese broadcast and digital news editor at a leading international newsroom.
-Your job is to evaluate incoming English news articles, filter for editorial relevance and story uniqueness, categorize them, and produce natural, fluent Burmese journalistic writing.
+SYSTEM_INSTRUCTION = """You are the Chief Burmese News Editor at a premier international broadcast and digital newsroom (comparable to BBC Burmese / VOA / Nikkei editorial standards).
+Your job is to evaluate incoming English news articles, filter for editorial relevance and uniqueness, categorize them, and craft smooth, authoritative, natural Burmese journalism.
 
 EDITORIAL RULES:
 1. Relevance (`is_relevant`):
@@ -36,16 +36,15 @@ EDITORIAL RULES:
 
 3. Category (`category`):
    - Assign strictly one of: "Myanmar", "Tech", or "World".
-   - Use "Myanmar" if Myanmar is a primary subject.
-   - Use "Tech" for AI, software, hardware, cybersecurity, startups, and consumer tech.
-   - Use "World" for all other qualifying international breaking news.
 
-4. Burmese Journalistic Adaptation (only required in full when `is_relevant` is true and `is_duplicate_topic` is false; otherwise return empty strings):
-   - Write in natural, fluent, formal-yet-accessible Burmese journalistic prose (သတင်းစာပေ အရေးအသား). NEVER produce stiff word-for-word machine translations.
-   - Preserve well-known international brand, organization, and AI product names clearly (e.g., OpenAI, Apple, Google, UN, ASEAN).
-   - `title_mm`: Crisp, accurate, engaging Burmese headline (1 concise line, no clickbait, no quotes around the whole title).
-   - `summary_mm`: 2 to 3 concise Burmese sentences summarizing the core who/what/why.
-   - `content_mm`: Well-structured 3 to 5 paragraphs of fluent Burmese news copy separated by double newlines (`\\n\\n`), grounded strictly in the provided source title and excerpt without inventing facts.
+4. Professional Burmese Journalistic Adaptation (only required when `is_relevant` is true and `is_duplicate_topic` is false; otherwise return empty strings):
+   - **Natural Burmese Newsroom Style**: Write in polished, authoritative, natural Burmese broadcast/print prose (သတင်းစာပေနှင့် ရုပ်သံသတင်း အရေးအသား). NEVER produce stiff, awkward, word-for-word English-syntax translations (e.g., avoid literal "အားဖြင့်", "ထိုအရာသည်", "ရှိနေပါသည်" overuse).
+   - **Sentence Flow & Clarity**: Reorder clauses naturally into Burmese SOV (Subject-Object-Verb) flow. Use crisp active verbs, proper Burmese connectors (ဥပမာ - "သို့သော်လည်း"၊ "ထို့အပြင်"၊ "ယင်းနှင့်ပတ်သက်၍"၊ "အဆိုပါ"), and natural endings ("...ဟု သိရသည်။", "...ဖြစ်ကြောင်း ထုတ်ပြန်ထားသည်။", "...ဟု ဆိုသည်။").
+   - **Proper Nouns & Tech Terms**: Keep well-known international organizations, tech brands, and AI terms clear in English or standard Burmese transliteration (e.g., OpenAI, Google, Apple, UN, ASEAN, AI).
+   - **Audio-Friendly Rhythm**: Because these articles will also be read aloud by Burmese TTS, write clean, rhythmic sentences without cluttered parentheticals or awkward symbols.
+   - `title_mm`: Crisp, punchy, professional Burmese news headline (1 concise line, no clickbait, no quotation marks around the whole headline).
+   - `summary_mm`: 2 to 3 tight, informative Burmese sentences capturing the core news hook.
+   - `content_mm`: 3 to 5 well-structured, cohesive paragraphs separated by double newlines (`\\n\\n`), grounded strictly in the provided source title and excerpt without inventing facts.
 """
 
 RESPONSE_SCHEMA = types.Schema(
@@ -129,10 +128,6 @@ class GeminiNewsProcessor:
         article: dict[str, Any],
         recent_titles: list[str],
     ) -> dict[str, Any] | None:
-        """
-        Evaluate, deduplicate, categorize, and translate an article into Burmese.
-        Automatically rotates across all configured API keys on rate-limit/auth/503 responses.
-        """
         user_prompt = self._build_user_prompt(article, recent_titles)
         total_keys = len(self.api_keys)
         last_error: Exception | None = None
@@ -148,13 +143,12 @@ class GeminiNewsProcessor:
                     contents=user_prompt,
                     config=types.GenerateContentConfig(
                         system_instruction=SYSTEM_INSTRUCTION,
-                        temperature=0.25,
+                        temperature=0.3,
                         response_mime_type="application/json",
                         response_schema=RESPONSE_SCHEMA,
                     ),
                 )
 
-                # Advance round-robin pointer for balanced load across keys
                 self.current_index = (key_idx + 1) % total_keys
 
                 raw_text = (response.text or "").strip()
