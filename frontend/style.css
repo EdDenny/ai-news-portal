@@ -1,0 +1,184 @@
+/* Burmese Typography & Dark-Mode News Portal Styling */
+
+:root {
+  color-scheme: dark;
+  --bg-obsidian: #0B0F19;
+  --bg-surface: #111827;
+  --border-dark: #1F2937;
+  --accent-emerald: #10B981;
+  --accent-cyan: #06B6D4;
+}
+
+body {
+  font-family: "Noto Sans Myanmar", "Inter", system-ui, -apple-system, sans-serif;
+  line-height: 1.85;
+  background-color: var(--bg-obsidian);
+}
+
+/* Optimized Burmese Line Height for Headings & Body */
+.burmese-heading {
+  line-height: 1.65;
+  letter-spacing: 0.01em;
+}
+
+.burmese-body {
+  line-height: 1.9;
+  word-break: break-word;
+}
+
+.burmese-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.65;
+}
+
+.burmese-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.85;
+}
+
+/* Category Filter Pills */
+.category-pill {
+  padding: 0.42rem 1rem;
+  border-radius: 9999px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: #94A3B8;
+  background-color: #111827;
+  border: 1px solid #1F2937;
+  transition: all 0.18s ease;
+  cursor: pointer;
+}
+
+.category-pill:hover {
+  color: #F8FAFC;
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.category-pill.active {
+  color: #0B0F19;
+  background: linear-gradient(135deg, #10B981, #06B6D4);
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.25);
+}
+
+/* Category Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.badge-myanmar {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: #34D399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.badge-tech {
+  background-color: rgba(6, 182, 212, 0.15);
+  color: #22D3EE;
+  border: 1px solid rgba(6, 182, 212, 0.35);
+}
+
+.badge-world {
+  background-color: rgba(99, 102, 241, 0.15);
+  color: #A5B4FC;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+}
+
+/* News Card Hover Elevation */
+.news-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-dark);
+  border-radius: 1rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.news-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(16, 185, 129, 0.45);
+  box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.65);
+}
+
+/* Dark-Mode Custom HTML5 Audio Player Styling */
+.custom-audio {
+  height: 38px;
+  border-radius: 0.65rem;
+  outline: none;
+  background-color: #0B0F19;
+  color-scheme: dark;
+}
+
+.custom-audio::-webkit-media-controls-panel {
+  background-color: #161F30;
+}
+
+.custom-audio::-webkit-media-controls-play-button,
+.custom-audio::-webkit-media-controls-mute-button {
+  filter: brightness(1.15);
+}
+
+.custom-audio::-webkit-media-controls-current-time-display,
+.custom-audio::-webkit-media-controls-time-remaining-display {
+  color: #CBD5E1;
+  font-size: 12px;
+}
+
+/* Skeleton Shimmer */
+@keyframes shimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.skeleton-box {
+  background: linear-gradient(90deg, #161F30 25%, #1E293B 50%, #161F30 75%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+/* Hide Horizontal Scrollbar on Mobile Category Bar */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom Dark Scrollbar for Modal */
+#modal-scroll-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+#modal-scroll-body::-webkit-scrollbar-track {
+  background: #0B0F19;
+}
+
+#modal-scroll-body::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+
+#modal-scroll-body::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

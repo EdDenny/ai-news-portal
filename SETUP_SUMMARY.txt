@@ -1,0 +1,17 @@
+﻿=== AI News Portal Setup Summary (DO NOT COMMIT THIS FILE) ===
+
+WORKER_BASE_URL         = https://ai-news-portal-api.www-goodguys.workers.dev
+API_SECRET              = b137b84d94ce2bcf09a8c55dad7de817607da4c3da3243986493145e256cce5a
+TELEGRAM_WEBHOOK_SECRET = 34b20bc918366cef9181068f595fd82295ba8d28265a36492f6415f4e3428bd5
+D1_DATABASE_ID          = 23f4ba86-e5a3-4b43-95c3-e24ab9df0323
+
+Next Steps:
+1. Create R2 bucket ai-news-audio, connect custom domain (e.g. audio.yourdomain.com),
+   and create R2 API Token in Cloudflare Dashboard.
+2. Push this repo to GitHub:
+     git add .
+     git commit -m 'Configure Worker URL and D1 database'
+     git push
+3. Add the 10 GitHub Repository Secrets (use WORKER_BASE_URL and API_SECRET above).
+4. Connect this GitHub repo to Cloudflare Pages (Build output directory: frontend)
+   and attach your custom domain.
