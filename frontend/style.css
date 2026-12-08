@@ -1,27 +1,245 @@
-/* Burmese Typography & Dark-Mode News Portal Styling */
+/* Update News Myanmar — iOS Human Interface Guidelines Styling (Light & Dark Mode) */
 
 :root {
+  color-scheme: light;
+  --ios-bg: #F2F2F7;
+  --ios-surface: #FFFFFF;
+  --ios-surface-2: #E5E5EA;
+  --ios-header-bg: rgba(242, 242, 247, 0.82);
+  --ios-audio-bg: rgba(255, 255, 255, 0.92);
+  --ios-border: rgba(60, 60, 67, 0.12);
+  --ios-text-primary: #1C1C1E;
+  --ios-text-body: #2C2C2E;
+  --ios-text-secondary: #6C6C70;
+  --ios-accent: #007AFF;
+  --ios-accent-soft: rgba(0, 122, 255, 0.12);
+  --ios-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
+  --ios-shadow-hover: 0 10px 28px rgba(0, 0, 0, 0.09);
+  --ios-skeleton-1: #E5E5EA;
+  --ios-skeleton-2: #F2F2F7;
+}
+
+html.dark {
   color-scheme: dark;
-  --bg-obsidian: #0B0F19;
-  --bg-surface: #111827;
-  --border-dark: #1F2937;
-  --accent-emerald: #10B981;
-  --accent-cyan: #06B6D4;
+  --ios-bg: #000000;
+  --ios-surface: #1C1C1E;
+  --ios-surface-2: #2C2C2E;
+  --ios-header-bg: rgba(0, 0, 0, 0.78);
+  --ios-audio-bg: rgba(28, 28, 30, 0.94);
+  --ios-border: rgba(255, 255, 255, 0.1);
+  --ios-text-primary: #F2F2F7;
+  --ios-text-body: #E5E5EA;
+  --ios-text-secondary: #98989D;
+  --ios-accent: #0A84FF;
+  --ios-accent-soft: rgba(10, 132, 255, 0.18);
+  --ios-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+  --ios-shadow-hover: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --ios-skeleton-1: #2C2C2E;
+  --ios-skeleton-2: #3A3A3C;
 }
 
-body {
-  font-family: "Noto Sans Myanmar", "Inter", system-ui, -apple-system, sans-serif;
+.ios-body {
+  font-family: "Noto Sans Myanmar", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+  background-color: var(--ios-bg);
+  color: var(--ios-text-primary);
   line-height: 1.85;
-  background-color: var(--bg-obsidian);
 }
 
+.ios-text-primary {
+  color: var(--ios-text-primary);
+}
+
+.ios-text-body {
+  color: var(--ios-text-body);
+}
+
+.ios-text-secondary {
+  color: var(--ios-text-secondary);
+}
+
+.ios-accent-text {
+  color: var(--ios-accent);
+}
+
+/* Frosted Glass Navigation Bar */
+.ios-header {
+  background-color: var(--ios-header-bg);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--ios-border);
+}
+
+.ios-brand-icon {
+  background: linear-gradient(135deg, #007AFF, #5856D6);
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.28);
+}
+
+/* iOS Search Bar */
+.ios-search {
+  background-color: var(--ios-surface-2);
+  color: var(--ios-text-primary);
+  border: 1px solid transparent;
+}
+
+.ios-search::placeholder {
+  color: var(--ios-text-secondary);
+}
+
+.ios-search:focus {
+  outline: none;
+  background-color: var(--ios-surface);
+  border-color: var(--ios-accent);
+  box-shadow: 0 0 0 3px var(--ios-accent-soft);
+}
+
+/* iOS Icon & Action Buttons */
+.ios-icon-btn,
+.ios-btn {
+  background-color: var(--ios-surface);
+  color: var(--ios-text-primary);
+  border: 1px solid var(--ios-border);
+  cursor: pointer;
+}
+
+.ios-icon-btn:hover,
+.ios-btn:hover:not(:disabled) {
+  background-color: var(--ios-surface-2);
+}
+
+/* Multi-Select Category Pills */
+.ios-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.38rem 0.9rem;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ios-text-secondary);
+  background-color: var(--ios-surface);
+  border: 1px solid var(--ios-border);
+  transition: all 0.16s ease;
+  cursor: pointer;
+}
+
+.ios-pill:hover {
+  color: var(--ios-text-primary);
+  border-color: var(--ios-accent);
+}
+
+.ios-pill.active {
+  color: #FFFFFF;
+  background-color: var(--ios-accent);
+  border-color: var(--ios-accent);
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 122, 255, 0.28);
+}
+
+/* iOS Segmented Control (Date & Audio Speed) */
+.ios-segmented {
+  background-color: var(--ios-surface-2);
+}
+
+.ios-seg-btn,
+.speed-btn {
+  padding: 0.28rem 0.65rem;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--ios-text-secondary);
+  background: transparent;
+  transition: all 0.15s ease;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.speed-btn {
+  padding: 0.18rem 0.48rem;
+  font-size: 0.7rem;
+  border-radius: 6px;
+}
+
+.ios-seg-btn.active,
+.speed-btn.active {
+  color: var(--ios-text-primary);
+  background-color: var(--ios-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+/* Date Picker */
+.ios-date-wrap {
+  background-color: var(--ios-surface);
+  border: 1px solid var(--ios-border);
+  color: var(--ios-text-primary);
+}
+
+.ios-date-input {
+  color: var(--ios-text-primary);
+  font-family: inherit;
+}
+
+/* iOS Cards */
+.ios-card,
+.news-card {
+  background-color: var(--ios-surface);
+  border: 1px solid var(--ios-border);
+  box-shadow: var(--ios-shadow);
+}
+
+.news-card {
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+}
+
+.news-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--ios-shadow-hover);
+}
+
+.ios-media-bg {
+  background-color: var(--ios-surface-2);
+}
+
+.ios-divider {
+  border-top: 1px solid var(--ios-border);
+}
+
+.ios-footer {
+  background-color: var(--ios-surface);
+  border-top: 1px solid var(--ios-border);
+}
+
+/* Modal Sheet */
+.ios-modal {
+  background-color: var(--ios-surface);
+  border: 1px solid var(--ios-border);
+}
+
+.ios-modal-header {
+  background-color: var(--ios-surface);
+  border-bottom: 1px solid var(--ios-border);
+}
+
+.ios-audio-bar {
+  background-color: var(--ios-audio-bg);
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  border-bottom: 1px solid var(--ios-border);
+}
+
+/* Burmese Typography Helpers */
 .burmese-heading {
   line-height: 1.65;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.005em;
 }
 
 .burmese-body {
-  line-height: 1.9;
+  line-height: 1.95;
   word-break: break-word;
 }
 
@@ -41,161 +259,61 @@ body {
   line-height: 1.85;
 }
 
-.category-pill {
-  padding: 0.42rem 1rem;
-  border-radius: 9999px;
-  font-size: 0.84rem;
-  font-weight: 500;
-  white-space: nowrap;
-  color: #94A3B8;
-  background-color: #111827;
-  border: 1px solid #1F2937;
-  transition: all 0.18s ease;
-  cursor: pointer;
-}
-
-.category-pill:hover {
-  color: #F8FAFC;
-  border-color: rgba(16, 185, 129, 0.5);
-}
-
-.category-pill.active {
-  color: #0B0F19;
-  background: linear-gradient(135deg, #10B981, #06B6D4);
-  border-color: transparent;
-  font-weight: 600;
-  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.25);
-}
-
+/* Category Badges (iOS System Colors) */
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.18rem 0.65rem;
+  padding: 0.2rem 0.65rem;
   border-radius: 9999px;
   font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  backdrop-filter: blur(12px);
 }
 
-.badge-myanmar {
-  background-color: rgba(16, 185, 129, 0.15);
-  color: #34D399;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+.badge-myanmar  { background: rgba(52, 199, 89, 0.18);  color: #248A3D; }
+.badge-world    { background: rgba(0, 122, 255, 0.16);  color: #007AFF; }
+.badge-politics { background: rgba(255, 59, 48, 0.16);  color: #D70015; }
+.badge-business { background: rgba(255, 149, 0, 0.18);  color: #B25000; }
+.badge-tech     { background: rgba(88, 86, 214, 0.18);  color: #5856D6; }
+.badge-science  { background: rgba(50, 173, 230, 0.18); color: #0071A4; }
+.badge-health   { background: rgba(255, 45, 85, 0.16);  color: #D70040; }
+.badge-general  { background: rgba(142, 142, 147, 0.2); color: #636366; }
+
+html.dark .badge-myanmar  { background: rgba(48, 209, 88, 0.22);  color: #30D158; }
+html.dark .badge-world    { background: rgba(10, 132, 255, 0.22); color: #64D2FF; }
+html.dark .badge-politics { background: rgba(255, 69, 58, 0.22);  color: #FF6961; }
+html.dark .badge-business { background: rgba(255, 159, 10, 0.22); color: #FFD60A; }
+html.dark .badge-tech     { background: rgba(191, 90, 242, 0.22); color: #BF5AF2; }
+html.dark .badge-science  { background: rgba(100, 210, 255, 0.22);color: #64D2FF; }
+html.dark .badge-health   { background: rgba(255, 55, 95, 0.22);  color: #FF6482; }
+html.dark .badge-general  { background: rgba(142, 142, 147, 0.25);color: #AEAEB2; }
+
+/* Card Overlay Pill Contrast */
+.card-badge-overlay {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+}
+html.dark .card-badge-overlay {
+  background-color: rgba(28, 28, 30, 0.85) !important;
 }
 
-.badge-tech {
-  background-color: rgba(6, 182, 212, 0.15);
-  color: #22D3EE;
-  border: 1px solid rgba(6, 182, 212, 0.35);
-}
-
-.badge-world {
-  background-color: rgba(99, 102, 241, 0.15);
-  color: #A5B4FC;
-  border: 1px solid rgba(99, 102, 241, 0.35);
-}
-
-.news-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-dark);
-  border-radius: 1rem;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.news-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(16, 185, 129, 0.45);
-  box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.65);
-}
-
-/* Dark-Mode Custom HTML5 Audio Player Styling */
+/* HTML5 Audio Player */
 .custom-audio {
   height: 38px;
-  border-radius: 0.65rem;
+  border-radius: 10px;
   outline: none;
-  background-color: #0B0F19;
-  color-scheme: dark;
 }
 
-.custom-audio::-webkit-media-controls-panel {
-  background-color: #161F30;
-}
-
-.custom-audio::-webkit-media-controls-play-button,
-.custom-audio::-webkit-media-controls-mute-button {
-  filter: brightness(1.15);
-}
-
-.custom-audio::-webkit-media-controls-current-time-display,
-.custom-audio::-webkit-media-controls-time-remaining-display {
-  color: #CBD5E1;
-  font-size: 12px;
-}
-
-/* Audio Playback Speed Pill Buttons */
-.speed-btn {
-  padding: 0.15rem 0.5rem;
-  border-radius: 0.45rem;
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: #94A3B8;
-  background-color: #0B0F19;
-  border: 1px solid #1F2937;
-  transition: all 0.15s ease;
-  cursor: pointer;
-}
-
-.speed-btn:hover {
-  color: #F8FAFC;
-  border-color: rgba(16, 185, 129, 0.5);
-}
-
-.speed-btn.active {
-  color: #0B0F19;
-  background-color: #10B981;
-  border-color: #10B981;
-}
-
+/* Skeleton Shimmer */
 @keyframes shimmer {
-  0% {
-    background-position: -400px 0;
-  }
-  100% {
-    background-position: 400px 0;
-  }
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
 }
 
 .skeleton-box {
-  background: linear-gradient(90deg, #161F30 25%, #1E293B 50%, #161F30 75%);
+  background: linear-gradient(90deg, var(--ios-skeleton-1) 25%, var(--ios-skeleton-2) 50%, var(--ios-skeleton-1) 75%);
   background-size: 800px 100%;
   animation: shimmer 1.4s infinite linear;
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-#modal-scroll-body::-webkit-scrollbar {
-  width: 8px;
-}
-
-#modal-scroll-body::-webkit-scrollbar-track {
-  background: #0B0F19;
-}
-
-#modal-scroll-body::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 9999px;
-}
-
-#modal-scroll-body::-webkit-scrollbar-thumb:hover {
-  background: #475569;
-}
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }

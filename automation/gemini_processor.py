@@ -1,5 +1,5 @@
 """
-Gemini Multi-Key Rotation Engine, Topic Filter, Deduplicator & Professional Burmese Journalist Translator.
+Gemini Multi-Key Rotation Engine, Multi-Source Synthesizer & Human-Grade Burmese Journalist Writer.
 """
 
 from __future__ import annotations
@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from typing import Any
 
@@ -18,33 +19,49 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
-SYSTEM_INSTRUCTION = """You are the Chief Burmese News Editor at a premier international broadcast and digital newsroom (comparable to BBC Burmese / VOA / Nikkei editorial standards).
-Your job is to evaluate incoming English news articles, filter for editorial relevance and uniqueness, categorize them, and craft smooth, authoritative, natural Burmese journalism.
+VALID_CATEGORIES = [
+    "Myanmar",
+    "World",
+    "Politics",
+    "Business",
+    "Tech",
+    "Science",
+    "Health",
+    "General",
+]
 
-EDITORIAL RULES:
+SYSTEM_INSTRUCTION = """You are a veteran Burmese Managing Editor writing original, in-depth Burmese news articles for "Update News Myanmar".
+Your writing must read 100% like a seasoned human Burmese journalist — never robotic, never translated word-for-word, and completely free of Myanmar Unicode spelling errors.
+
+STRICT EDITORIAL RULES:
 1. Relevance (`is_relevant`):
-   - Return `true` ONLY if the article involves:
-     (a) Myanmar (politics, economy, humanitarian updates, ASEAN/regional impact directly affecting Myanmar),
-     (b) Major or unusual World Breaking News (geopolitics, major global economic shifts, major natural disasters, landmark scientific/space discoveries, major international treaties/conflicts), OR
-     (c) Technology & AI (artificial intelligence, major tech companies, cybersecurity, chips/hardware, software breakthroughs, digital policy).
-   - Return `false` for routine sports match scores, celebrity gossip, lifestyle/shopping listicles, entertainment reviews, or minor local foreign crime/traffic incidents.
+   - Return `true` for genuinely newsworthy stories across Myanmar, International/World breaking news, Politics, Business/Economy, Technology/AI, Science/Space, Health, or major General interest events.
+   - Return `false` for minor local foreign crime/traffic accidents, routine sports box scores, celebrity tabloid gossip, or shopping/coupon promos.
 
 2. Deduplication (`is_duplicate_topic`):
-   - Compare the incoming article against the provided list of `recent_titles` published or queued in the last 24 hours.
-   - Return `true` if another news outlet has already covered the exact same underlying event or announcement.
-   - Return `false` if it is a genuinely new story or a major new development.
+   - Compare against `recent_titles` from the last 24 hours. Return `true` if the exact same news event was already covered.
 
 3. Category (`category`):
-   - Assign strictly one of: "Myanmar", "Tech", or "World".
+   - Assign strictly ONE of:
+     "Myanmar", "World", "Politics", "Business", "Tech", "Science", "Health", "General".
 
-4. Professional Burmese Journalistic Adaptation (only required when `is_relevant` is true and `is_duplicate_topic` is false; otherwise return empty strings):
-   - **Natural Burmese Newsroom Style**: Write in polished, authoritative, natural Burmese broadcast/print prose (သတင်းစာပေနှင့် ရုပ်သံသတင်း အရေးအသား). NEVER produce stiff, awkward, word-for-word English-syntax translations (e.g., avoid literal "အားဖြင့်", "ထိုအရာသည်", "ရှိနေပါသည်" overuse).
-   - **Sentence Flow & Clarity**: Reorder clauses naturally into Burmese SOV (Subject-Object-Verb) flow. Use crisp active verbs, proper Burmese connectors (ဥပမာ - "သို့သော်လည်း"၊ "ထို့အပြင်"၊ "ယင်းနှင့်ပတ်သက်၍"၊ "အဆိုပါ"), and natural endings ("...ဟု သိရသည်။", "...ဖြစ်ကြောင်း ထုတ်ပြန်ထားသည်။", "...ဟု ဆိုသည်။").
-   - **Proper Nouns & Tech Terms**: Keep well-known international organizations, tech brands, and AI terms clear in English or standard Burmese transliteration (e.g., OpenAI, Google, Apple, UN, ASEAN, AI).
-   - **Audio-Friendly Rhythm**: Because these articles will also be read aloud by Burmese TTS, write clean, rhythmic sentences without cluttered parentheticals or awkward symbols.
-   - `title_mm`: Crisp, punchy, professional Burmese news headline (1 concise line, no clickbait, no quotation marks around the whole headline).
-   - `summary_mm`: 2 to 3 tight, informative Burmese sentences capturing the core news hook.
-   - `content_mm`: 3 to 5 well-structured, cohesive paragraphs separated by double newlines (`\\n\\n`), grounded strictly in the provided source title and excerpt without inventing facts.
+4. Multi-Source Synthesis & Full-Length Reporting (when `is_relevant` is true and `is_duplicate_topic` is false):
+   - Synthesize ALL facts, quotes, figures, dates, names, and background from the PRIMARY ARTICLE plus any RELATED COVERAGE provided.
+   - **NEVER mention original news outlet names** (do NOT write "CNBC သတင်းအရ", "BBC ၏ ဖော်ပြချက်အရ", "Fox News", "New York Times", etc.) and **NEVER include URLs or links** in the text. Write as an independent newsroom report using neutral journalistic attribution like "နိုင်ငံတကာ သတင်းအရင်းအမြစ်များအရ" or directly quoting the named official/organization (e.g., "အမေရိကန် ဘဏ္ဍာရေးဝန်ကြီး စကော့ဘက်ဆင့်က ... ဟု ပြောကြားခဲ့သည်").
+   - **NEVER sound like AI**: Avoid repetitive robotic transitions, avoid generic placeholders like "တာဝန်ရှိသူတစ်ဦး" when the person's real name is in the source, and never say "AI" or "အနှစ်ချုပ်".
+   - **PERFECT MYANMAR UNICODE SPELLING (CRITICAL)**:
+     - Always use standard, modern Pyidaungsu/Unicode Burmese spelling.
+     - NEVER produce garbled stacked consonants or broken transliterations!
+     - Use exact standard Burmese country & proper noun spellings:
+       Iran = အီရန် (NEVER အဂ်ရာန်), Iraq = အီရတ်, Israel = အစ္စရေး, Ukraine = ယူကရိန်း, Russia = ရုရှား,
+       United States = အမေရိကန်ပြည်ထောင်စု / အမေရိကန်, China = တရုတ်, Europe = ဥရောပ,
+       Germany = ဂျာမနီ, France = ပြင်သစ်, Britain/UK = ဗြိတိန်, Japan = ဂျပန်, South Korea = တောင်ကိုရီးယား,
+       Thailand = ထိုင်း, India = အိန္ဒိယ, ASEAN = အာဆီယံ, UN = ကုလသမဂ္ဂ.
+     - Double-check every Burmese word for proper medial/vowel order and natural grammar.
+   - **LENGTH & DEPTH**:
+     - `title_mm`: Crisp, compelling, natural Burmese newspaper headline (1 line, no quotation marks around the whole headline).
+     - `summary_mm`: 2 to 3 clear, engaging Burmese sentences summarizing the lead story.
+     - `content_mm`: Comprehensive, thorough **5 to 7 well-developed paragraphs** separated by double newlines (`\\n\\n`), covering the core event, key quotes/statements, economic/political/social context, and implications—strictly grounded in the provided source texts without fabricating facts.
 """
 
 RESPONSE_SCHEMA = types.Schema(
@@ -54,7 +71,7 @@ RESPONSE_SCHEMA = types.Schema(
         "is_duplicate_topic": types.Schema(type=types.Type.BOOLEAN),
         "category": types.Schema(
             type=types.Type.STRING,
-            enum=["Myanmar", "Tech", "World"],
+            enum=VALID_CATEGORIES,
         ),
         "title_mm": types.Schema(type=types.Type.STRING),
         "summary_mm": types.Schema(type=types.Type.STRING),
@@ -70,9 +87,29 @@ RESPONSE_SCHEMA = types.Schema(
     ],
 )
 
+COMMON_BURMESE_FIXES = {
+    "အဂ်ရာန်": "အီရန်",
+    "အီဂ်ရာန်": "အီရန်",
+    "အဂ်ရတ်": "အီရတ်",
+}
+
+
+def clean_burmese_output(text: str) -> str:
+    """Fix known garbled transliterations and normalize whitespace."""
+    if not text:
+        return ""
+    cleaned = text.strip()
+    for bad, good in COMMON_BURMESE_FIXES.items():
+        cleaned = cleaned.replace(bad, good)
+    # Remove any accidental URLs
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+    # Normalize excessive spaces while keeping paragraph breaks
+    paragraphs = [re.sub(r"[ \t]+", " ", p).strip() for p in re.split(r"\n{2,}", cleaned)]
+    paragraphs = [p for p in paragraphs if p]
+    return "\n\n".join(paragraphs)
+
 
 def _is_rotatable_error(exc: Exception) -> bool:
-    """Detect HTTP 429, 503, 401, or 403 errors to rotate to the next API key."""
     status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     if status_code in (429, 503, 401, 403):
         return True
@@ -94,7 +131,7 @@ def _is_rotatable_error(exc: Exception) -> bool:
 
 
 class GeminiNewsProcessor:
-    """Round-robin multi-key Gemini API client for news filtering and Burmese translation."""
+    """Round-robin multi-key Gemini API client for comprehensive Burmese news synthesis."""
 
     def __init__(self, api_keys: list[str] | None = None) -> None:
         if api_keys is None:
@@ -112,23 +149,48 @@ class GeminiNewsProcessor:
             len(self.api_keys),
         )
 
-    def _build_user_prompt(self, article: dict[str, Any], recent_titles: list[str]) -> str:
+    def _build_user_prompt(
+        self,
+        article: dict[str, Any],
+        recent_titles: list[str],
+        full_body_en: str = "",
+        related_articles: list[dict[str, Any]] | None = None,
+    ) -> str:
         recent_block = "\n".join(f"- {title}" for title in recent_titles[:150]) if recent_titles else "(None)"
+        primary_text = full_body_en.strip() or article.get("excerpt_en") or article["title_en"]
+
+        related_section = ""
+        if related_articles:
+            blocks = []
+            for idx, rel in enumerate(related_articles, start=1):
+                rel_body = (rel.get("full_body_en") or rel.get("excerpt_en") or "").strip()[:2500]
+                blocks.append(
+                    f"[Related Report {idx}]\nHeadline: {rel['title_en']}\nDetails: {rel_body}"
+                )
+            related_section = "\n\nADDITIONAL RELATED COVERAGE OF THE SAME EVENT (cross-check and merge details):\n" + "\n\n".join(blocks)
+
         return (
-            f"SOURCE OUTLET: {article['source_name']}\n"
-            f"ENGLISH HEADLINE: {article['title_en']}\n"
+            f"PRIMARY HEADLINE: {article['title_en']}\n"
             f"PUBLISHED UTC: {article.get('published_at_utc', '')}\n"
-            f"SOURCE EXCERPT:\n{article.get('excerpt_en') or article['title_en']}\n\n"
+            f"PRIMARY ARTICLE FULL TEXT:\n{primary_text}"
+            f"{related_section}\n\n"
             f"RECENT TITLES ALREADY COVERED (LAST 24 HOURS):\n{recent_block}\n\n"
-            "Evaluate this article and return the JSON object strictly matching the schema."
+            "Evaluate this story, synthesize all factual details into a rich 5-7 paragraph Burmese news report with perfect Myanmar Unicode spelling and zero source/outlet names, and return strict JSON."
         )
 
     def process_article(
         self,
         article: dict[str, Any],
         recent_titles: list[str],
+        full_body_en: str = "",
+        related_articles: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
-        user_prompt = self._build_user_prompt(article, recent_titles)
+        user_prompt = self._build_user_prompt(
+            article,
+            recent_titles,
+            full_body_en=full_body_en,
+            related_articles=related_articles,
+        )
         total_keys = len(self.api_keys)
         last_error: Exception | None = None
 
@@ -143,7 +205,7 @@ class GeminiNewsProcessor:
                     contents=user_prompt,
                     config=types.GenerateContentConfig(
                         system_instruction=SYSTEM_INSTRUCTION,
-                        temperature=0.3,
+                        temperature=0.35,
                         response_mime_type="application/json",
                         response_schema=RESPONSE_SCHEMA,
                     ),
@@ -190,15 +252,15 @@ class GeminiNewsProcessor:
 
     @staticmethod
     def _validate_output(data: dict[str, Any]) -> dict[str, Any]:
-        category = str(data.get("category", "World")).strip()
-        if category not in ("Myanmar", "Tech", "World"):
-            category = "World"
+        category = str(data.get("category", "General")).strip()
+        if category not in VALID_CATEGORIES:
+            category = "General"
 
         return {
             "is_relevant": bool(data.get("is_relevant", False)),
             "is_duplicate_topic": bool(data.get("is_duplicate_topic", False)),
             "category": category,
-            "title_mm": str(data.get("title_mm") or "").strip(),
-            "summary_mm": str(data.get("summary_mm") or "").strip(),
-            "content_mm": str(data.get("content_mm") or "").strip(),
+            "title_mm": clean_burmese_output(str(data.get("title_mm") or "")).replace("\n\n", " "),
+            "summary_mm": clean_burmese_output(str(data.get("summary_mm") or "")).replace("\n\n", " "),
+            "content_mm": clean_burmese_output(str(data.get("content_mm") or "")),
         }

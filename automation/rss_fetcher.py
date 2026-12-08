@@ -1,6 +1,6 @@
 """
-Fast Concurrent RSS Feed Fetcher with Hard 25s Global Deadline & Per-Feed Size/Time Caps.
-Prevents slow or hanging RSS servers from ever stalling the pipeline.
+Fast Concurrent RSS Feed Fetcher with Hard 25s Global Deadline,
+Full-Article Text + og:image On-Demand Scraper, and Cross-Source Story Clustering.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ import calendar
 import hashlib
 import json
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError, as_completed
 from datetime import datetime, timedelta, timezone
@@ -31,9 +32,17 @@ USER_AGENT = (
 TRACKING_PARAM_PREFIXES = ("utm_", "at_", "fbclid", "gclid", "mc_", "ocid", "ref", "s_cid", "ns_")
 MAX_FEED_BYTES = 2 * 1024 * 1024  # 2 MB cap per RSS feed
 
+STOPWORDS = {
+    "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with",
+    "by", "from", "as", "is", "are", "was", "were", "be", "been", "being", "has", "have",
+    "had", "will", "would", "could", "should", "may", "might", "after", "over", "into",
+    "about", "more", "than", "says", "said", "new", "top", "live", "news", "update",
+    "updates", "what", "know", "how", "why", "who", "when", "where", "that", "this",
+    "its", "their", "his", "her", "out", "off", "up", "down", "not", "no", "all",
+}
+
 
 def normalize_url(raw_url: str) -> str:
-    """Normalize a URL by removing tracking parameters, fragments, and trailing slashes."""
     parsed = urlsplit(raw_url.strip())
     scheme = (parsed.scheme or "https").lower()
     netloc = parsed.netloc.lower()
@@ -51,12 +60,10 @@ def normalize_url(raw_url: str) -> str:
 
 
 def hash_url(normalized_url: str) -> str:
-    """Return SHA-256 hex digest of a normalized URL."""
     return hashlib.sha256(normalized_url.encode("utf-8")).hexdigest()
 
 
 def parse_entry_published_utc(entry: Any) -> datetime | None:
-    """Parse feedparser entry timestamp into a timezone-aware UTC datetime."""
     time_struct = entry.get("published_parsed") or entry.get("updated_parsed")
     if not time_struct:
         return None
@@ -68,7 +75,6 @@ def parse_entry_published_utc(entry: Any) -> datetime | None:
 
 
 def strip_html(html_text: str) -> str:
-    """Convert HTML snippet into clean plain text."""
     if not html_text:
         return ""
     soup = BeautifulSoup(html_text, "html.parser")
@@ -77,7 +83,6 @@ def strip_html(html_text: str) -> str:
 
 
 def extract_rss_image(entry: Any) -> str | None:
-    """Attempt to extract a high-resolution image URL directly from RSS entry fields."""
     media_content = entry.get("media_content") or []
     if isinstance(media_content, list) and media_content:
         candidates = []
@@ -112,20 +117,28 @@ def extract_rss_image(entry: Any) -> str | None:
     return None
 
 
-def scrape_og_image_for_url(article_url: str, timeout: int = 6) -> str | None:
-    """Scrape og:image or twitter:image meta tag on demand for a single selected article."""
+def scrape_article_details(article_url: str, timeout: int = 8) -> tuple[str | None, str]:
+    """
+    Fetch an article page once and extract both:
+    - og:image / twitter:image URL
+    - Clean full article body paragraphs (up to 6,000 chars) so Gemini can write
+      a comprehensive, detailed report instead of a 2-sentence RSS blurb.
+    """
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
     }
     try:
         resp = requests.get(article_url, headers=headers, timeout=timeout, allow_redirects=True)
         resp.raise_for_status()
         content_type = (resp.headers.get("Content-Type") or "").lower()
         if "text/html" not in content_type and "application/xhtml" not in content_type:
-            return None
+            return None, ""
 
-        soup = BeautifulSoup(resp.text[:150000], "html.parser")
+        soup = BeautifulSoup(resp.text[:350000], "html.parser")
+
+        image_url = None
         for attr_name, attr_val in (
             ("property", "og:image"),
             ("property", "og:image:secure_url"),
@@ -134,16 +147,71 @@ def scrape_og_image_for_url(article_url: str, timeout: int = 6) -> str | None:
         ):
             tag = soup.find("meta", attrs={attr_name: attr_val})
             if tag and tag.get("content"):
-                return urljoin(resp.url, tag["content"].strip())
+                image_url = urljoin(resp.url, tag["content"].strip())
+                break
+
+        # Remove boilerplate tags before extracting article paragraphs
+        for unwanted in soup(["script", "style", "noscript", "header", "footer", "nav", "aside", "form", "iframe"]):
+            unwanted.decompose()
+
+        container = soup.find("article") or soup.find("main") or soup.body
+        paragraphs: list[str] = []
+        if container:
+            for p in container.find_all("p"):
+                txt = " ".join(p.get_text(" ", strip=True).split())
+                if len(txt) >= 45 and not txt.lower().startswith(
+                    ("subscribe", "sign up", "read more", "copyright", "all rights reserved", "follow us")
+                ):
+                    paragraphs.append(txt)
+
+        full_text = "\n\n".join(paragraphs)[:6000]
+        return image_url, full_text
     except requests.RequestException as exc:
-        logger.debug("og:image scrape failed for %s: %s", article_url, exc)
+        logger.debug("Article scrape failed for %s: %s", article_url, exc)
     except Exception as exc:
-        logger.debug("Unexpected error scraping og:image for %s: %s", article_url, exc)
-    return None
+        logger.debug("Unexpected scrape error for %s: %s", article_url, exc)
+    return None, ""
+
+
+def extract_title_keywords(title: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]{3,}", title.lower())
+    return {w for w in words if w not in STOPWORDS}
+
+
+def find_related_articles(
+    primary: dict[str, Any],
+    all_articles: list[dict[str, Any]],
+    max_related: int = 2,
+) -> list[dict[str, Any]]:
+    """
+    Find up to `max_related` articles from OTHER outlets covering the same news event
+    so Gemini can cross-check facts and synthesize a fuller, richer Burmese report.
+    """
+    primary_kw = extract_title_keywords(primary["title_en"])
+    if len(primary_kw) < 3:
+        return []
+
+    scored: list[tuple[float, dict[str, Any]]] = []
+    for candidate in all_articles:
+        if candidate["url_hash"] == primary["url_hash"]:
+            continue
+        if candidate["source_name"] == primary["source_name"]:
+            continue
+        cand_kw = extract_title_keywords(candidate["title_en"])
+        if len(cand_kw) < 3:
+            continue
+        overlap = primary_kw & cand_kw
+        if len(overlap) < 3:
+            continue
+        jaccard = len(overlap) / max(1, len(primary_kw | cand_kw))
+        if jaccard >= 0.25 or len(overlap) >= 4:
+            scored.append((jaccard, candidate))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _, item in scored[:max_related]]
 
 
 def extract_entry_body(entry: Any) -> str:
-    """Extract the best available plain-text body/summary from an RSS entry."""
     parts: list[str] = []
     if entry.get("content"):
         for block in entry["content"]:
@@ -159,7 +227,6 @@ def extract_entry_body(entry: Any) -> str:
 
 
 def _download_feed_bytes(feed_url: str, headers: dict[str, str], wall_timeout: float = 10.0) -> bytes:
-    """Stream-download an RSS feed with strict connect/read/wall-clock and byte-size caps."""
     start = time.monotonic()
     chunks: list[bytes] = []
     total_bytes = 0
@@ -233,10 +300,6 @@ def fetch_recent_articles(
     global_timeout: int = 25,
     max_workers: int = 12,
 ) -> list[dict[str, Any]]:
-    """
-    Concurrently fetch all configured RSS feeds with a hard global deadline
-    so slow/tarpit feeds never block the pipeline.
-    """
     feeds_file = Path(feeds_path)
     with feeds_file.open("r", encoding="utf-8") as f:
         feeds: list[dict[str, str]] = json.load(f)

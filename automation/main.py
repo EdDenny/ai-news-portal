@@ -1,7 +1,7 @@
 """
-Main Automation Pipeline Orchestrator (Fast Text + Image Drafts First).
-Generates Burmese translation + og:image and submits to Telegram immediately;
-TTS audio is generated asynchronously after Telegram approval.
+Main Automation Pipeline Orchestrator for Update News Myanmar.
+Scrapes full article text, clusters matching stories across multiple outlets,
+synthesizes comprehensive Burmese reports, and submits drafts immediately to Telegram.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 import requests
 
 from gemini_processor import GeminiNewsProcessor
-from rss_fetcher import fetch_recent_articles, scrape_og_image_for_url
+from rss_fetcher import fetch_recent_articles, find_related_articles, scrape_article_details
 
 logging.basicConfig(
     level=logging.INFO,
@@ -94,6 +94,7 @@ def run_pipeline() -> int:
     skipped_duplicate_topic = 0
     failed_count = 0
     session_titles: list[str] = []
+    consumed_hashes: set[str] = set()
 
     for article in articles:
         if submitted_count >= max_articles_per_run:
@@ -102,18 +103,48 @@ def run_pipeline() -> int:
 
         title_en = article["title_en"]
         url_hash = article["url_hash"]
+        if url_hash in consumed_hashes:
+            continue
 
         try:
             check_data = worker.check_url(url_hash)
             if check_data.get("exists"):
                 skipped_existing += 1
-                logger.debug("Skipping already-seen URL hash %s: %s", url_hash[:12], title_en)
                 continue
 
             recent_titles = list(check_data.get("recent_titles") or []) + session_titles
 
-            logger.info("Evaluating with Gemini: [%s] %s", article["source_name"], title_en)
-            gemini_result = gemini.process_article(article, recent_titles)
+            # Scrape full article text & og:image from primary source
+            scraped_img, full_body_en = scrape_article_details(article["source_url"], timeout=7)
+            image_url = article.get("image_url") or scraped_img
+
+            # Find related articles from other outlets covering the same story
+            related = find_related_articles(article, articles, max_related=2)
+            enriched_related: list[dict[str, Any]] = []
+            for rel in related:
+                rel_img, rel_body = scrape_article_details(rel["source_url"], timeout=6)
+                if not image_url and rel_img:
+                    image_url = rel_img
+                enriched_related.append(
+                    {
+                        "title_en": rel["title_en"],
+                        "excerpt_en": rel.get("excerpt_en", ""),
+                        "full_body_en": rel_body,
+                    }
+                )
+                consumed_hashes.add(rel["url_hash"])
+
+            logger.info(
+                "Synthesizing with Gemini (%d source(s)): %s",
+                1 + len(enriched_related),
+                title_en,
+            )
+            gemini_result = gemini.process_article(
+                article,
+                recent_titles,
+                full_body_en=full_body_en,
+                related_articles=enriched_related,
+            )
             if not gemini_result:
                 failed_count += 1
                 logger.warning("Gemini processing failed for: %s", title_en)
@@ -134,11 +165,6 @@ def run_pipeline() -> int:
                 logger.warning("Gemini returned empty Burmese content for: %s", title_en)
                 continue
 
-            image_url = article.get("image_url")
-            if not image_url:
-                image_url = scrape_og_image_for_url(article["source_url"])
-
-            # Submit immediately with audio_url=None; audio is generated after Telegram approval
             draft_payload = {
                 "url_hash": url_hash,
                 "source_url": article["source_url"],
@@ -155,10 +181,12 @@ def run_pipeline() -> int:
             draft_resp = worker.submit_draft(draft_payload)
             submitted_count += 1
             session_titles.append(title_en)
+            consumed_hashes.add(url_hash)
 
             logger.info(
-                "Draft #%s sent to Telegram (%d/%d): [%s] %s",
+                "Draft #%s (ID: %s) sent to Telegram (%d/%d): [%s] %s",
                 draft_resp.get("id"),
+                draft_resp.get("public_id"),
                 submitted_count,
                 max_articles_per_run,
                 gemini_result["category"],

@@ -1,13 +1,15 @@
--- Cloudflare D1 (SQLite) Schema for AI News Portal
--- Run locally:  wrangler d1 execute ai-news-portal-db --local --file=./schema.sql
--- Run remotely: wrangler d1 execute ai-news-portal-db --remote --file=./schema.sql
+-- Cloudflare D1 (SQLite) Schema v2 for Update News Myanmar
+-- Supports 7-digit public_id and 8 news categories.
 
 CREATE TABLE IF NOT EXISTS articles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    public_id TEXT UNIQUE NOT NULL,
     url_hash TEXT UNIQUE NOT NULL,
     source_url TEXT NOT NULL,
     source_name TEXT NOT NULL,
-    category TEXT NOT NULL CHECK (category IN ('Myanmar', 'Tech', 'World')),
+    category TEXT NOT NULL CHECK (
+        category IN ('Myanmar', 'World', 'Politics', 'Business', 'Tech', 'Science', 'Health', 'General')
+    ),
     title_en TEXT NOT NULL,
     title_mm TEXT NOT NULL,
     summary_mm TEXT NOT NULL,
@@ -27,3 +29,6 @@ CREATE INDEX IF NOT EXISTS idx_articles_category
 
 CREATE INDEX IF NOT EXISTS idx_articles_created_at
     ON articles (created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_articles_public_id
+    ON articles (public_id);
