@@ -1,5 +1,6 @@
 """
-Fast Concurrent RSS Feed Fetcher, 12-Hour UTC Freshness Filter, SHA-256 Hasher & On-Demand og:image Scraper.
+Fast Concurrent RSS Feed Fetcher with Hard 25s Global Deadline & Per-Feed Size/Time Caps.
+Prevents slow or hanging RSS servers from ever stalling the pipeline.
 """
 
 from __future__ import annotations
@@ -8,7 +9,8 @@ import calendar
 import hashlib
 import json
 import logging
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,7 @@ USER_AGENT = (
 )
 
 TRACKING_PARAM_PREFIXES = ("utm_", "at_", "fbclid", "gclid", "mc_", "ocid", "ref", "s_cid", "ns_")
+MAX_FEED_BYTES = 2 * 1024 * 1024  # 2 MB cap per RSS feed
 
 
 def normalize_url(raw_url: str) -> str:
@@ -110,7 +113,7 @@ def extract_rss_image(entry: Any) -> str | None:
 
 
 def scrape_og_image_for_url(article_url: str, timeout: int = 6) -> str | None:
-    """Scrape og:image or twitter:image meta tag on demand for a single approved/selected article."""
+    """Scrape og:image or twitter:image meta tag on demand for a single selected article."""
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
@@ -155,10 +158,27 @@ def extract_entry_body(entry: Any) -> str:
     return combined[:4000]
 
 
+def _download_feed_bytes(feed_url: str, headers: dict[str, str], wall_timeout: float = 10.0) -> bytes:
+    """Stream-download an RSS feed with strict connect/read/wall-clock and byte-size caps."""
+    start = time.monotonic()
+    chunks: list[bytes] = []
+    total_bytes = 0
+
+    with requests.get(feed_url, headers=headers, timeout=(4, 6), stream=True) as resp:
+        resp.raise_for_status()
+        for chunk in resp.iter_content(chunk_size=32768):
+            if chunk:
+                chunks.append(chunk)
+                total_bytes += len(chunk)
+            if total_bytes >= MAX_FEED_BYTES or (time.monotonic() - start) > wall_timeout:
+                break
+
+    return b"".join(chunks)
+
+
 def _fetch_single_feed(
     feed_cfg: dict[str, str],
     cutoff_utc: datetime,
-    feed_timeout: int,
 ) -> list[dict[str, Any]]:
     source_name = feed_cfg["name"]
     feed_url = feed_cfg["url"]
@@ -168,9 +188,8 @@ def _fetch_single_feed(
     }
 
     try:
-        response = requests.get(feed_url, headers=headers, timeout=feed_timeout)
-        response.raise_for_status()
-        parsed_feed = feedparser.parse(response.content)
+        raw_bytes = _download_feed_bytes(feed_url, headers, wall_timeout=10.0)
+        parsed_feed = feedparser.parse(raw_bytes)
     except requests.RequestException as exc:
         logger.warning("Failed to fetch feed %s: %s", source_name, exc)
         return []
@@ -211,12 +230,12 @@ def _fetch_single_feed(
 def fetch_recent_articles(
     feeds_path: str | Path,
     max_age_hours: int = 12,
-    feed_timeout: int = 10,
-    max_workers: int = 10,
+    global_timeout: int = 25,
+    max_workers: int = 12,
 ) -> list[dict[str, Any]]:
     """
-    Concurrently fetch all configured RSS feeds and return normalized articles
-    published within `max_age_hours` (without slow per-article og:image scraping).
+    Concurrently fetch all configured RSS feeds with a hard global deadline
+    so slow/tarpit feeds never block the pipeline.
     """
     feeds_file = Path(feeds_path)
     with feeds_file.open("r", encoding="utf-8") as f:
@@ -225,18 +244,31 @@ def fetch_recent_articles(
     cutoff_utc = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
     articles_by_hash: dict[str, dict[str, Any]] = {}
 
-    logger.info("Fetching %d RSS feeds concurrently...", len(feeds))
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = [
-            executor.submit(_fetch_single_feed, feed_cfg, cutoff_utc, feed_timeout)
-            for feed_cfg in feeds
-        ]
-        for future in as_completed(futures):
+    logger.info("Fetching %d RSS feeds concurrently (max %ds)...", len(feeds), global_timeout)
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    future_to_name = {
+        executor.submit(_fetch_single_feed, feed_cfg, cutoff_utc): feed_cfg["name"]
+        for feed_cfg in feeds
+    }
+
+    try:
+        for future in as_completed(future_to_name, timeout=global_timeout):
+            name = future_to_name[future]
             try:
                 for item in future.result():
                     articles_by_hash.setdefault(item["url_hash"], item)
             except Exception as exc:
-                logger.warning("Feed worker error: %s", exc)
+                logger.warning("Feed worker error (%s): %s", name, exc)
+    except FuturesTimeoutError:
+        unfinished = [name for fut, name in future_to_name.items() if not fut.done()]
+        logger.warning(
+            "Global %ds RSS timeout reached; skipping %d slow feed(s): %s",
+            global_timeout,
+            len(unfinished),
+            ", ".join(unfinished[:10]),
+        )
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
     articles = sorted(
         articles_by_hash.values(),
