@@ -1,18 +1,8 @@
 [
   {
-    "name": "BBC World News",
-    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
-    "focus": "World"
-  },
-  {
     "name": "BBC Asia News",
     "url": "https://feeds.bbci.co.uk/news/world/asia/rss.xml",
     "focus": "Myanmar"
-  },
-  {
-    "name": "Al Jazeera",
-    "url": "https://www.aljazeera.com/xml/rss/all.xml",
-    "focus": "World"
   },
   {
     "name": "CNA Asia",
@@ -20,8 +10,173 @@
     "focus": "Myanmar"
   },
   {
+    "name": "NYT Asia Pacific",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/AsiaPacific.xml",
+    "focus": "Myanmar"
+  },
+  {
+    "name": "South China Morning Post",
+    "url": "https://www.scmp.com/rss/91/feed",
+    "focus": "Myanmar"
+  },
+  {
+    "name": "The Japan Times",
+    "url": "https://www.japantimes.co.jp/feed/",
+    "focus": "Myanmar"
+  },
+  {
+    "name": "Bangkok Post",
+    "url": "https://www.bangkokpost.com/rss/data/topstories.xml",
+    "focus": "Myanmar"
+  },
+  {
+    "name": "The Straits Times Asia",
+    "url": "https://www.straitstimes.com/news/asia/rss.xml",
+    "focus": "Myanmar"
+  },
+  {
+    "name": "The Guardian Asia",
+    "url": "https://www.theguardian.com/world/asia/rss",
+    "focus": "Myanmar"
+  },
+  {
+    "name": "ABC News Australia",
+    "url": "https://www.abc.net.au/news/feed/51120/rss.xml",
+    "focus": "Myanmar"
+  },
+  {
+    "name": "BBC World News",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "focus": "World"
+  },
+  {
+    "name": "BBC Top Stories",
+    "url": "https://feeds.bbci.co.uk/news/rss.xml",
+    "focus": "World"
+  },
+  {
+    "name": "New York Times World",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
+    "focus": "World"
+  },
+  {
+    "name": "New York Times Home",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",
+    "focus": "World"
+  },
+  {
+    "name": "New York Times Politics",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml",
+    "focus": "World"
+  },
+  {
+    "name": "Fox News Latest",
+    "url": "https://moxie.foxnews.com/google-publisher/latest.xml",
+    "focus": "World"
+  },
+  {
+    "name": "Fox News World",
+    "url": "https://moxie.foxnews.com/google-publisher/world.xml",
+    "focus": "World"
+  },
+  {
+    "name": "Fox News Politics",
+    "url": "https://moxie.foxnews.com/google-publisher/politics.xml",
+    "focus": "World"
+  },
+  {
+    "name": "Al Jazeera",
+    "url": "https://www.aljazeera.com/xml/rss/all.xml",
+    "focus": "World"
+  },
+  {
     "name": "The Guardian World",
     "url": "https://www.theguardian.com/world/rss",
+    "focus": "World"
+  },
+  {
+    "name": "NPR News",
+    "url": "https://feeds.npr.org/1001/rss.xml",
+    "focus": "World"
+  },
+  {
+    "name": "NPR World",
+    "url": "https://feeds.npr.org/1004/rss.xml",
+    "focus": "World"
+  },
+  {
+    "name": "France 24",
+    "url": "https://www.france24.com/en/rss",
+    "focus": "World"
+  },
+  {
+    "name": "DW World",
+    "url": "https://rss.dw.com/rdf/rss-en-world",
+    "focus": "World"
+  },
+  {
+    "name": "Sky News World",
+    "url": "https://feeds.skynews.com/feeds/rss/world.xml",
+    "focus": "World"
+  },
+  {
+    "name": "ABC News International",
+    "url": "https://abcnews.go.com/abcnews/internationalheadlines",
+    "focus": "World"
+  },
+  {
+    "name": "CBS News World",
+    "url": "https://www.cbsnews.com/latest/rss/world",
+    "focus": "World"
+  },
+  {
+    "name": "NBC News World",
+    "url": "https://feeds.nbcnews.com/nbcnews/public/world",
+    "focus": "World"
+  },
+  {
+    "name": "The Independent World",
+    "url": "https://www.independent.co.uk/news/world/rss",
+    "focus": "World"
+  },
+  {
+    "name": "Washington Post World",
+    "url": "https://feeds.washingtonpost.com/rss/world",
+    "focus": "World"
+  },
+  {
+    "name": "Politico",
+    "url": "https://rss.politico.com/politics-news.xml",
+    "focus": "World"
+  },
+  {
+    "name": "CNBC Top News",
+    "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114",
+    "focus": "World"
+  },
+  {
+    "name": "CNBC World",
+    "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362",
+    "focus": "World"
+  },
+  {
+    "name": "New York Times Business",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+    "focus": "World"
+  },
+  {
+    "name": "Fox Business Latest",
+    "url": "https://moxie.foxbusiness.com/google-publisher/latest.xml",
+    "focus": "World"
+  },
+  {
+    "name": "BBC Business",
+    "url": "https://feeds.bbci.co.uk/news/business/rss.xml",
+    "focus": "World"
+  },
+  {
+    "name": "MarketWatch Top Stories",
+    "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
     "focus": "World"
   },
   {
@@ -47,6 +202,51 @@
   {
     "name": "MIT Technology Review",
     "url": "https://www.technologyreview.com/feed/",
+    "focus": "Tech"
+  },
+  {
+    "name": "Engadget",
+    "url": "https://www.engadget.com/rss.xml",
+    "focus": "Tech"
+  },
+  {
+    "name": "New York Times Technology",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml",
+    "focus": "Tech"
+  },
+  {
+    "name": "Fox News Tech",
+    "url": "https://moxie.foxnews.com/google-publisher/tech.xml",
+    "focus": "Tech"
+  },
+  {
+    "name": "BBC Technology",
+    "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+    "focus": "Tech"
+  },
+  {
+    "name": "The Guardian Tech",
+    "url": "https://www.theguardian.com/uk/technology/rss",
+    "focus": "Tech"
+  },
+  {
+    "name": "VentureBeat AI",
+    "url": "https://venturebeat.com/category/ai/feed/",
+    "focus": "Tech"
+  },
+  {
+    "name": "9to5Mac",
+    "url": "https://9to5mac.com/feed/",
+    "focus": "Tech"
+  },
+  {
+    "name": "NASA Breaking News",
+    "url": "https://www.nasa.gov/rss/dyn/breaking_news.rss",
+    "focus": "Tech"
+  },
+  {
+    "name": "Space.com",
+    "url": "https://www.space.com/feeds/all",
     "focus": "Tech"
   }
 ]
