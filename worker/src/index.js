@@ -1,12 +1,11 @@
 /**
- * Update News Myanmar — Cloudflare Worker Backend & Telegram Admin Bot
+ * Update News Myanmar — Cloudflare Worker Backend & Telegram Admin Bot (v3)
  * Features:
  * - 7-digit unique public_id for every article
- * - 8 categories + multi-category filtering + Myanmar-timezone (UTC+6:30) date filtering
+ * - 8 categories + multi-category filtering + Myanmar-timezone date filtering + sort (newest/oldest)
  * - Public API hides all original source URLs, source names, and English titles
  * - Instant publish on Telegram approval + async Render TTS audio callback
- * - Telegram Admin Commands: /delete <7-digit-id>, /delete_date <YYYY-MM-DD>,
- *   /delete_before <YYYY-MM-DD>, /delete_range <YYYY-MM-DD> <YYYY-MM-DD>, /stats, /help
+ * - Telegram Admin Commands: /delete, /delete_date, /delete_before, /delete_range, /stats, /help
  */
 
 const VALID_CATEGORIES = new Set([
@@ -20,7 +19,7 @@ const VALID_CATEGORIES = new Set([
   "General",
 ]);
 
-const MYANMAR_OFFSET_MS = 6.5 * 60 * 60 * 1000; // UTC+6:30
+const MYANMAR_OFFSET_MS = 6.5 * 60 * 60 * 1000;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -66,46 +65,31 @@ function escapeHtml(text) {
 }
 
 async function verifyApiSecret(request, env) {
-  if (!env.API_SECRET) {
-    return false;
-  }
+  if (!env.API_SECRET) return false;
   const provided = request.headers.get("X-API-Secret") || "";
   return timingSafeEqual(provided, env.API_SECRET);
 }
 
-/**
- * Generate a unique 7-digit numeric ID (1000000 - 9999999).
- */
 async function generateUniquePublicId(env) {
   for (let attempt = 0; attempt < 15; attempt++) {
     const arr = new Uint32Array(1);
     crypto.getRandomValues(arr);
-    const num = 1000000 + (arr[0] % 9000000);
-    const candidate = String(num);
+    const candidate = String(1000000 + (arr[0] % 9000000));
     const exists = await env.DB.prepare(
       "SELECT id FROM articles WHERE public_id = ? LIMIT 1"
     )
       .bind(candidate)
       .first();
-    if (!exists) {
-      return candidate;
-    }
+    if (!exists) return candidate;
   }
   return String(1000000 + (Date.now() % 9000000));
 }
 
-/**
- * Convert a Myanmar local date string (YYYY-MM-DD) into UTC ISO start/end boundaries.
- */
 function myanmarDateToUtcRange(dateStr) {
   const m = String(dateStr || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  const utcMidnightMs = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+  const utcMidnightMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
   if (Number.isNaN(utcMidnightMs)) return null;
-
   const startUtcMs = utcMidnightMs - MYANMAR_OFFSET_MS;
   const endUtcMs = startUtcMs + 24 * 60 * 60 * 1000;
   return {
@@ -114,9 +98,6 @@ function myanmarDateToUtcRange(dateStr) {
   };
 }
 
-/**
- * Build clean Telegram Admin message (no external source links cluttering preview).
- */
 function buildTelegramMessageHtml(article, statusFooter = "") {
   const categoryTag = `#${escapeHtml(article.category)}`;
   const idBadge = article.public_id ? `ID: <code>${escapeHtml(article.public_id)}</code>` : "";
@@ -130,7 +111,6 @@ function buildTelegramMessageHtml(article, statusFooter = "") {
   if (statusFooter) {
     message += `\n\n${statusFooter}`;
   }
-
   return message;
 }
 
@@ -159,10 +139,7 @@ async function sendTelegramAdminReply(env, chatId, htmlText) {
 
 async function triggerRenderAudioGeneration(env, articleId) {
   const renderUrl = (env.RENDER_AUDIO_URL || "").trim();
-  if (!renderUrl || !env.API_SECRET) {
-    console.warn("RENDER_AUDIO_URL not configured; skipping async TTS generation.");
-    return;
-  }
+  if (!renderUrl || !env.API_SECRET) return;
   try {
     const resp = await fetch(renderUrl, {
       method: "POST",
@@ -173,17 +150,13 @@ async function triggerRenderAudioGeneration(env, articleId) {
       body: JSON.stringify({ article_id: articleId }),
     });
     if (!resp.ok) {
-      const txt = await resp.text().catch(() => "");
-      console.error(`Render audio trigger failed (${resp.status}): ${txt}`);
+      console.error(`Render audio trigger failed (${resp.status})`);
     }
   } catch (err) {
     console.error("Failed to trigger Render audio generation:", err);
   }
 }
 
-/**
- * Route 1: POST /api/check-url
- */
 async function handleCheckUrl(request, env) {
   if (!(await verifyApiSecret(request, env))) {
     return jsonResponse({ error: "Unauthorized" }, 401);
@@ -219,17 +192,12 @@ async function handleCheckUrl(request, env) {
     .bind(sinceIso)
     .all();
 
-  const recentTitles = (recentResult.results || []).map((row) => row.title_en);
-
   return jsonResponse({
     exists: Boolean(existing),
-    recent_titles: recentTitles,
+    recent_titles: (recentResult.results || []).map((row) => row.title_en),
   });
 }
 
-/**
- * Route 2: POST /api/draft
- */
 async function handleCreateDraft(request, env) {
   if (!(await verifyApiSecret(request, env))) {
     return jsonResponse({ error: "Unauthorized" }, 401);
@@ -243,16 +211,9 @@ async function handleCreateDraft(request, env) {
   }
 
   const requiredFields = [
-    "url_hash",
-    "source_url",
-    "source_name",
-    "category",
-    "title_en",
-    "title_mm",
-    "summary_mm",
-    "content_mm",
+    "url_hash", "source_url", "source_name", "category",
+    "title_en", "title_mm", "summary_mm", "content_mm",
   ];
-
   for (const field of requiredFields) {
     if (typeof body[field] !== "string" || !body[field].trim()) {
       return jsonResponse({ error: `Missing or invalid field: ${field}` }, 400);
@@ -276,18 +237,9 @@ async function handleCreateDraft(request, env) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, NULL)`
     )
       .bind(
-        publicId,
-        body.url_hash.trim(),
-        body.source_url.trim(),
-        body.source_name.trim(),
-        category,
-        body.title_en.trim(),
-        body.title_mm.trim(),
-        body.summary_mm.trim(),
-        body.content_mm.trim(),
-        imageUrl,
-        audioUrl,
-        createdAt
+        publicId, body.url_hash.trim(), body.source_url.trim(), body.source_name.trim(),
+        category, body.title_en.trim(), body.title_mm.trim(), body.summary_mm.trim(),
+        body.content_mm.trim(), imageUrl, audioUrl, createdAt
       )
       .run();
   } catch (err) {
@@ -295,23 +247,20 @@ async function handleCreateDraft(request, env) {
     if (message.includes("UNIQUE constraint failed")) {
       return jsonResponse({ error: "Article with this url_hash already exists" }, 409);
     }
-    console.error("D1 insert failed:", message);
     return jsonResponse({ error: "Database insert failed" }, 500);
   }
 
   const insertedId = insertResult.meta?.last_row_id;
 
-  const articleForTelegram = {
-    public_id: publicId,
-    category,
-    title_mm: body.title_mm.trim(),
-    summary_mm: body.summary_mm.trim(),
-  };
-
   if (env.TELEGRAM_BOT_TOKEN && env.ADMIN_CHAT_ID) {
     await callTelegramApi(env, "sendMessage", {
       chat_id: env.ADMIN_CHAT_ID,
-      text: buildTelegramMessageHtml(articleForTelegram),
+      text: buildTelegramMessageHtml({
+        public_id: publicId,
+        category,
+        title_mm: body.title_mm.trim(),
+        summary_mm: body.summary_mm.trim(),
+      }),
       parse_mode: "HTML",
       disable_web_page_preview: true,
       reply_markup: {
@@ -328,14 +277,10 @@ async function handleCreateDraft(request, env) {
   return jsonResponse({ success: true, id: insertedId, public_id: publicId }, 201);
 }
 
-/**
- * Route 3: POST /api/article/:id/audio
- */
 async function handleAttachAudio(articleId, request, env) {
   if (!(await verifyApiSecret(request, env))) {
     return jsonResponse({ error: "Unauthorized" }, 401);
   }
-
   let body;
   try {
     body = await request.json();
@@ -348,22 +293,16 @@ async function handleAttachAudio(articleId, request, env) {
     return jsonResponse({ error: "Missing required field: audio_url" }, 400);
   }
 
-  const res = await env.DB.prepare(
-    "UPDATE articles SET audio_url = ? WHERE id = ?"
-  )
+  const res = await env.DB.prepare("UPDATE articles SET audio_url = ? WHERE id = ?")
     .bind(audioUrl, articleId)
     .run();
 
   if (!res.meta?.changes) {
     return jsonResponse({ error: "Article not found" }, 404);
   }
-
   return jsonResponse({ success: true, id: articleId, audio_url: audioUrl });
 }
 
-/**
- * Handle Telegram Admin text commands (/delete, /delete_date, /delete_before, /delete_range, /stats, /help).
- */
 async function handleAdminTelegramCommand(message, env) {
   const fromId = String(message.from?.id ?? "");
   const adminId = String(env.ADMIN_CHAT_ID ?? "");
@@ -382,7 +321,7 @@ async function handleAdminTelegramCommand(message, env) {
       `<b>Update News Myanmar — Admin Commands</b>\n\n` +
       `• <code>/delete 1234567</code> — ID ၇ လုံးဖြင့် သတင်း ၁ ပုဒ်ဖျက်ရန်\n` +
       `• <code>/delete_date 2026-12-08</code> — သတ်မှတ်ရက်တစ်ရက်လုံးက သတင်းများ ဖျက်ရန်\n` +
-      `• <code>/delete_before 2026-12-01</code> — သတ်မှတ်ရက်မတိုင်မီ သတင်းအဟောင်းအားလုံး ဖျက်ရန်\n` +
+      `• <code>/delete_before 2026-12-01</code> — သတ်မှတ်ရက်မတိုင်မီ သတင်းဟောင်းအားလုံး ဖျက်ရန်\n` +
       `• <code>/delete_range 2026-12-01 2026-12-05</code> — ရက်အပိုင်းအခြားအလိုက် ဖျက်ရန်\n` +
       `• <code>/stats</code> — သတင်းအရေအတွက် စာရင်းကြည့်ရန်`;
     await sendTelegramAdminReply(env, chatId, helpMsg);
@@ -394,9 +333,7 @@ async function handleAdminTelegramCommand(message, env) {
       "SELECT status, COUNT(*) AS cnt FROM articles GROUP BY status"
     ).all();
     const counts = { approved: 0, pending: 0, rejected: 0 };
-    for (const r of rows.results || []) {
-      counts[r.status] = Number(r.cnt || 0);
-    }
+    for (const r of rows.results || []) counts[r.status] = Number(r.cnt || 0);
     const total = counts.approved + counts.pending + counts.rejected;
     await sendTelegramAdminReply(
       env,
@@ -409,85 +346,46 @@ async function handleAdminTelegramCommand(message, env) {
   if (cmd === "/delete" || cmd === "/del") {
     const targetId = (parts[1] || "").replace(/^#/, "").trim();
     if (!/^\d{7}$/.test(targetId)) {
-      await sendTelegramAdminReply(
-        env,
-        chatId,
-        `⚠️ ဂဏန်း ၇ လုံး ID မှန်ကန်စွာ ထည့်ပါ။\nဥပမာ: <code>/delete 4829104</code>`
-      );
+      await sendTelegramAdminReply(env, chatId, `⚠️ ဂဏန်း ၇ လုံး ID ထည့်ပါ။ ဥပမာ: <code>/delete 4829104</code>`);
       return;
     }
-
-    const row = await env.DB.prepare(
-      "SELECT id, title_mm FROM articles WHERE public_id = ? LIMIT 1"
-    )
+    const row = await env.DB.prepare("SELECT id, title_mm FROM articles WHERE public_id = ? LIMIT 1")
       .bind(targetId)
       .first();
-
     if (!row) {
       await sendTelegramAdminReply(env, chatId, `❌ ID <code>${targetId}</code> ဖြင့် သတင်း မတွေ့ရှိပါ။`);
       return;
     }
-
     await env.DB.prepare("DELETE FROM articles WHERE public_id = ?").bind(targetId).run();
-    await sendTelegramAdminReply(
-      env,
-      chatId,
-      `🗑 <b>ဖျက်ပြီးပါပြီ</b>\nID: <code>${targetId}</code>\n${escapeHtml(row.title_mm)}`
-    );
+    await sendTelegramAdminReply(env, chatId, `🗑 <b>ဖျက်ပြီးပါပြီ</b>\nID: <code>${targetId}</code>\n${escapeHtml(row.title_mm)}`);
     return;
   }
 
   if (cmd === "/delete_date") {
     const range = myanmarDateToUtcRange(parts[1]);
     if (!range) {
-      await sendTelegramAdminReply(
-        env,
-        chatId,
-        `⚠️ ရက်စွဲပုံစံ YYYY-MM-DD ဖြင့် ထည့်ပါ။\nဥပမာ: <code>/delete_date 2026-12-08</code>`
-      );
+      await sendTelegramAdminReply(env, chatId, `⚠️ YYYY-MM-DD ပုံစံထည့်ပါ။ ဥပမာ: <code>/delete_date 2026-12-08</code>`);
       return;
     }
-
     const res = await env.DB.prepare(
-      `DELETE FROM articles
-       WHERE COALESCE(published_at, created_at) >= ?
-         AND COALESCE(published_at, created_at) < ?`
+      "DELETE FROM articles WHERE COALESCE(published_at, created_at) >= ? AND COALESCE(published_at, created_at) < ?"
     )
       .bind(range.startIso, range.endIso)
       .run();
-
-    const deleted = Number(res.meta?.changes || 0);
-    await sendTelegramAdminReply(
-      env,
-      chatId,
-      `🗑 <b>${escapeHtml(parts[1])}</b> ရက်နေ့က သတင်း <b>${deleted}</b> ပုဒ် ဖျက်ပြီးပါပြီ။`
-    );
+    await sendTelegramAdminReply(env, chatId, `🗑 <b>${escapeHtml(parts[1])}</b> ရက်နေ့က သတင်း <b>${Number(res.meta?.changes || 0)}</b> ပုဒ် ဖျက်ပြီးပါပြီ။`);
     return;
   }
 
   if (cmd === "/delete_before") {
     const range = myanmarDateToUtcRange(parts[1]);
     if (!range) {
-      await sendTelegramAdminReply(
-        env,
-        chatId,
-        `⚠️ ရက်စွဲပုံစံ YYYY-MM-DD ဖြင့် ထည့်ပါ။\nဥပမာ: <code>/delete_before 2026-12-01</code>`
-      );
+      await sendTelegramAdminReply(env, chatId, `⚠️ YYYY-MM-DD ပုံစံထည့်ပါ။ ဥပမာ: <code>/delete_before 2026-12-01</code>`);
       return;
     }
-
-    const res = await env.DB.prepare(
-      `DELETE FROM articles WHERE COALESCE(published_at, created_at) < ?`
-    )
+    const res = await env.DB.prepare("DELETE FROM articles WHERE COALESCE(published_at, created_at) < ?")
       .bind(range.startIso)
       .run();
-
-    const deleted = Number(res.meta?.changes || 0);
-    await sendTelegramAdminReply(
-      env,
-      chatId,
-      `🗑 <b>${escapeHtml(parts[1])}</b> မတိုင်မီ သတင်းဟောင်း <b>${deleted}</b> ပုဒ် ဖျက်ပြီးပါပြီ။`
-    );
+    await sendTelegramAdminReply(env, chatId, `🗑 <b>${escapeHtml(parts[1])}</b> မတိုင်မီ သတင်းဟောင်း <b>${Number(res.meta?.changes || 0)}</b> ပုဒ် ဖျက်ပြီးပါပြီ။`);
     return;
   }
 
@@ -495,40 +393,22 @@ async function handleAdminTelegramCommand(message, env) {
     const startRange = myanmarDateToUtcRange(parts[1]);
     const endRange = myanmarDateToUtcRange(parts[2]);
     if (!startRange || !endRange) {
-      await sendTelegramAdminReply(
-        env,
-        chatId,
-        `⚠️ စရက်နှင့် ဆုံးရက် YYYY-MM-DD ဖြင့် ထည့်ပါ။\nဥပမာ: <code>/delete_range 2026-12-01 2026-12-05</code>`
-      );
+      await sendTelegramAdminReply(env, chatId, `⚠️ စရက်နှင့် ဆုံးရက်ထည့်ပါ။ ဥပမာ: <code>/delete_range 2026-12-01 2026-12-05</code>`);
       return;
     }
-
     const res = await env.DB.prepare(
-      `DELETE FROM articles
-       WHERE COALESCE(published_at, created_at) >= ?
-         AND COALESCE(published_at, created_at) < ?`
+      "DELETE FROM articles WHERE COALESCE(published_at, created_at) >= ? AND COALESCE(published_at, created_at) < ?"
     )
       .bind(startRange.startIso, endRange.endIso)
       .run();
-
-    const deleted = Number(res.meta?.changes || 0);
-    await sendTelegramAdminReply(
-      env,
-      chatId,
-      `🗑 <b>${escapeHtml(parts[1])}</b> မှ <b>${escapeHtml(parts[2])}</b> အတွင်း သတင်း <b>${deleted}</b> ပုဒ် ဖျက်ပြီးပါပြီ။`
-    );
-    return;
+    await sendTelegramAdminReply(env, chatId, `🗑 <b>${escapeHtml(parts[1])}</b> မှ <b>${escapeHtml(parts[2])}</b> အတွင်း သတင်း <b>${Number(res.meta?.changes || 0)}</b> ပုဒ် ဖျက်ပြီးပါပြီ။`);
   }
 }
 
-/**
- * Route 4: POST /webhook/telegram
- */
 async function handleTelegramWebhook(request, env, ctx) {
   if (env.TELEGRAM_WEBHOOK_SECRET) {
     const tokenHeader = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
-    const isValidToken = await timingSafeEqual(tokenHeader, env.TELEGRAM_WEBHOOK_SECRET);
-    if (!isValidToken) {
+    if (!(await timingSafeEqual(tokenHeader, env.TELEGRAM_WEBHOOK_SECRET))) {
       return jsonResponse({ error: "Forbidden" }, 403);
     }
   }
@@ -546,13 +426,10 @@ async function handleTelegramWebhook(request, env, ctx) {
   }
 
   const callbackQuery = update?.callback_query;
-  if (!callbackQuery) {
-    return jsonResponse({ ok: true });
-  }
+  if (!callbackQuery) return jsonResponse({ ok: true });
 
   const fromId = String(callbackQuery.from?.id ?? "");
   const adminId = String(env.ADMIN_CHAT_ID ?? "");
-
   if (!adminId || fromId !== adminId) {
     await callTelegramApi(env, "answerCallbackQuery", {
       callback_query_id: callbackQuery.id,
@@ -562,8 +439,7 @@ async function handleTelegramWebhook(request, env, ctx) {
     return jsonResponse({ ok: true });
   }
 
-  const data = String(callbackQuery.data || "");
-  const match = data.match(/^(approve|reject):(\d+)$/);
+  const match = String(callbackQuery.data || "").match(/^(approve|reject):(\d+)$/);
   if (!match) {
     await callTelegramApi(env, "answerCallbackQuery", {
       callback_query_id: callbackQuery.id,
@@ -586,7 +462,7 @@ async function handleTelegramWebhook(request, env, ctx) {
   if (!article) {
     await callTelegramApi(env, "answerCallbackQuery", {
       callback_query_id: callbackQuery.id,
-      text: "Article not found in database.",
+      text: "Article not found.",
       show_alert: true,
     });
     return jsonResponse({ ok: true });
@@ -594,9 +470,7 @@ async function handleTelegramWebhook(request, env, ctx) {
 
   if (action === "approve") {
     const publishedAt = new Date().toISOString();
-    await env.DB.prepare(
-      "UPDATE articles SET status = 'approved', published_at = ? WHERE id = ?"
-    )
+    await env.DB.prepare("UPDATE articles SET status = 'approved', published_at = ? WHERE id = ?")
       .bind(publishedAt, articleId)
       .run();
 
@@ -606,7 +480,7 @@ async function handleTelegramWebhook(request, env, ctx) {
 
     await callTelegramApi(env, "answerCallbackQuery", {
       callback_query_id: callbackQuery.id,
-      text: "Published live! Generating audio...",
+      text: "Published live!",
     });
 
     const footer = article.audio_url
@@ -638,7 +512,6 @@ async function handleTelegramWebhook(request, env, ctx) {
         chat_id: chatId,
         message_id: messageId,
       });
-
       if (!delRes.ok) {
         await callTelegramApi(env, "editMessageText", {
           chat_id: chatId,
@@ -656,14 +529,14 @@ async function handleTelegramWebhook(request, env, ctx) {
 }
 
 /**
- * Route 5: GET /api/news
- * Supports multi-select `categories=Myanmar,Tech,Business`, `date=YYYY-MM-DD` (Myanmar Time),
- * `search`, `page`, and `limit`. Never exposes source_url, source_name, or title_en.
+ * GET /api/news
+ * Supports: categories=Myanmar,Tech | category=Myanmar | date=YYYY-MM-DD | sort=newest|oldest | search | page | limit
  */
 async function handleGetNews(request, env) {
   const url = new URL(request.url);
   const rawCategories = (url.searchParams.get("categories") || url.searchParams.get("category") || "").trim();
   const dateParam = (url.searchParams.get("date") || "").trim();
+  const sortParam = (url.searchParams.get("sort") || "newest").trim().toLowerCase();
   const search = (url.searchParams.get("search") || "").trim();
 
   const parsedPage = parseInt(url.searchParams.get("page") || "1", 10);
@@ -704,6 +577,7 @@ async function handleGetNews(request, env) {
   }
 
   const whereClause = conditions.join(" AND ");
+  const orderClause = sortParam === "oldest" ? "published_at ASC, id ASC" : "published_at DESC, id DESC";
 
   const countRow = await env.DB.prepare(
     `SELECT COUNT(*) AS total FROM articles WHERE ${whereClause}`
@@ -721,7 +595,7 @@ async function handleGetNews(request, env) {
        image_url, audio_url, published_at, created_at
      FROM articles
      WHERE ${whereClause}
-     ORDER BY published_at DESC, id DESC
+     ORDER BY ${orderClause}
      LIMIT ? OFFSET ?`
   )
     .bind(...bindings, limit, offset)
@@ -735,10 +609,6 @@ async function handleGetNews(request, env) {
   });
 }
 
-/**
- * Route 6: GET /api/news/:id (accepts internal id or 7-digit public_id)
- * Also supports internal TTS fetch with url_hash when needed.
- */
 async function handleGetSingleArticle(idStr, env) {
   const isSevenDigit = /^\d{7}$/.test(idStr);
   const query = isSevenDigit
@@ -752,31 +622,18 @@ async function handleGetSingleArticle(idStr, env) {
     : env.DB.prepare(query).bind(Number(idStr));
 
   const article = await stmt.first();
-  if (!article) {
-    return jsonResponse({ error: "Article not found" }, 404);
-  }
+  if (!article) return jsonResponse({ error: "Article not found" }, 404);
   return jsonResponse(article);
 }
 
-/**
- * Route 7: Admin REST Deletion (Protected by X-API-Secret)
- * - DELETE /api/admin/article/:public_id
- * - DELETE /api/admin/articles?date=YYYY-MM-DD | ?before=YYYY-MM-DD | ?from=YYYY-MM-DD&to=YYYY-MM-DD
- */
 async function handleAdminDeleteById(publicId, request, env) {
-  if (!(await verifyApiSecret(request, env))) {
-    return jsonResponse({ error: "Unauthorized" }, 401);
-  }
-  const res = await env.DB.prepare("DELETE FROM articles WHERE public_id = ?")
-    .bind(publicId)
-    .run();
+  if (!(await verifyApiSecret(request, env))) return jsonResponse({ error: "Unauthorized" }, 401);
+  const res = await env.DB.prepare("DELETE FROM articles WHERE public_id = ?").bind(publicId).run();
   return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0), public_id: publicId });
 }
 
 async function handleAdminDeleteByDate(request, env) {
-  if (!(await verifyApiSecret(request, env))) {
-    return jsonResponse({ error: "Unauthorized" }, 401);
-  }
+  if (!(await verifyApiSecret(request, env))) return jsonResponse({ error: "Unauthorized" }, 401);
   const url = new URL(request.url);
   const dateParam = url.searchParams.get("date");
   const beforeParam = url.searchParams.get("before");
@@ -785,38 +642,28 @@ async function handleAdminDeleteByDate(request, env) {
 
   if (dateParam) {
     const r = myanmarDateToUtcRange(dateParam);
-    if (!r) return jsonResponse({ error: "Invalid date format (YYYY-MM-DD)" }, 400);
+    if (!r) return jsonResponse({ error: "Invalid date format" }, 400);
     const res = await env.DB.prepare(
       "DELETE FROM articles WHERE COALESCE(published_at, created_at) >= ? AND COALESCE(published_at, created_at) < ?"
-    )
-      .bind(r.startIso, r.endIso)
-      .run();
+    ).bind(r.startIso, r.endIso).run();
     return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0) });
   }
-
   if (beforeParam) {
     const r = myanmarDateToUtcRange(beforeParam);
-    if (!r) return jsonResponse({ error: "Invalid before format (YYYY-MM-DD)" }, 400);
-    const res = await env.DB.prepare(
-      "DELETE FROM articles WHERE COALESCE(published_at, created_at) < ?"
-    )
-      .bind(r.startIso)
-      .run();
+    if (!r) return jsonResponse({ error: "Invalid before format" }, 400);
+    const res = await env.DB.prepare("DELETE FROM articles WHERE COALESCE(published_at, created_at) < ?")
+      .bind(r.startIso).run();
     return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0) });
   }
-
   if (fromParam && toParam) {
     const startR = myanmarDateToUtcRange(fromParam);
     const endR = myanmarDateToUtcRange(toParam);
-    if (!startR || !endR) return jsonResponse({ error: "Invalid from/to format (YYYY-MM-DD)" }, 400);
+    if (!startR || !endR) return jsonResponse({ error: "Invalid from/to format" }, 400);
     const res = await env.DB.prepare(
       "DELETE FROM articles WHERE COALESCE(published_at, created_at) >= ? AND COALESCE(published_at, created_at) < ?"
-    )
-      .bind(startR.startIso, endR.endIso)
-      .run();
+    ).bind(startR.startIso, endR.endIso).run();
     return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0) });
   }
-
   return jsonResponse({ error: "Provide date, before, or from & to query params" }, 400);
 }
 
@@ -825,7 +672,6 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
-
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
@@ -833,42 +679,33 @@ export default {
       if (request.method === "GET" && pathname === "/health") {
         return jsonResponse({ status: "ok", timestamp: new Date().toISOString() });
       }
-
       if (request.method === "POST" && pathname === "/api/check-url") {
         return await handleCheckUrl(request, env);
       }
-
       if (request.method === "POST" && pathname === "/api/draft") {
         return await handleCreateDraft(request, env);
       }
-
       const audioAttachMatch = pathname.match(/^\/api\/article\/(\d+)\/audio$/);
       if (request.method === "POST" && audioAttachMatch) {
         return await handleAttachAudio(Number(audioAttachMatch[1]), request, env);
       }
-
       if (request.method === "POST" && pathname === "/webhook/telegram") {
         return await handleTelegramWebhook(request, env, ctx);
       }
-
       if (request.method === "GET" && pathname === "/api/news") {
         return await handleGetNews(request, env);
       }
-
       const singleArticleMatch = pathname.match(/^\/api\/news\/(\d+)$/);
       if (request.method === "GET" && singleArticleMatch) {
         return await handleGetSingleArticle(singleArticleMatch[1], env);
       }
-
       const adminDelIdMatch = pathname.match(/^\/api\/admin\/article\/(\d{7})$/);
       if (request.method === "DELETE" && adminDelIdMatch) {
         return await handleAdminDeleteById(adminDelIdMatch[1], request, env);
       }
-
       if (request.method === "DELETE" && pathname === "/api/admin/articles") {
         return await handleAdminDeleteByDate(request, env);
       }
-
       return jsonResponse({ error: "Not Found" }, 404);
     } catch (err) {
       console.error("Unhandled Worker error:", err);

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ သတင်းများ</title>
-  <meta name="description" content="မြန်မာ၊ နိုင်ငံတကာ၊ နိုင်ငံရေး၊ စီးပွားရေး၊ နည်းပညာ၊ သိပ္ပံနှင့် ကျန်းမာရေး နောက်ဆုံးရသတင်းများကို ဖတ်ရှုနားဆင်နိုင်သည့် Update News Myanmar" />
+  <title>Update News Myanmar</title>
+  <meta name="description" content="Update News Myanmar — Daily Myanmar and international news with audio." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,7 +13,6 @@
     rel="stylesheet"
   />
 
-  <!-- Apply saved theme before paint to prevent flash -->
   <script>
     (function () {
       const saved = localStorage.getItem("unm_theme");
@@ -40,223 +39,230 @@
 
   <link rel="stylesheet" href="./style.css" />
 </head>
-<body class="ios-body antialiased min-h-screen flex flex-col transition-colors duration-200">
-  <!-- Frosted Glass iOS Sticky Header -->
+<body class="ios-body antialiased min-h-screen flex flex-col">
+  <!-- Ultra-Clean Apple News / iOS Top Navigation Bar -->
   <header class="ios-header sticky top-0 z-40">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <!-- Top Row: Brand + Search + Theme Toggle -->
-      <div class="py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
-        <div class="flex items-center justify-between gap-3">
-          <a href="./" class="flex items-center gap-3 group">
-            <div class="ios-brand-icon w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0">
-              <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 12h6m-6-4h4" />
-              </svg>
-            </div>
-            <div>
-              <h1 class="text-[18px] sm:text-[20px] font-bold tracking-tight ios-text-primary leading-tight">
-                Update News Myanmar
-              </h1>
-              <p id="current-date-mm" class="text-[12px] ios-text-secondary mt-0.5"></p>
-            </div>
-          </a>
+    <div class="max-w-6xl mx-auto px-4 sm:px-6">
+      <div class="h-16 flex items-center justify-between gap-3">
+        <!-- Left: Minimal Brand -->
+        <a href="./" class="flex items-center gap-2.5 min-w-0">
+          <span class="ios-logo-dot w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 text-white font-bold text-[15px] tracking-tighter">
+            U
+          </span>
+          <div class="min-w-0">
+            <h1 class="text-[17px] sm:text-[19px] font-bold tracking-tight ios-text-primary truncate leading-none">
+              Update News Myanmar
+            </h1>
+            <p id="current-date-label" class="text-[11px] ios-text-secondary mt-1 truncate leading-none"></p>
+          </div>
+        </a>
 
-          <!-- Mobile Theme Toggle -->
-          <button
-            type="button"
-            data-theme-toggle
-            aria-label="Light / Dark Mode ပြောင်းရန်"
-            class="md:hidden ios-icon-btn w-10 h-10 rounded-full flex items-center justify-center"
-          >
-            <svg class="theme-icon-sun w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364-6.364l-1.414 1.414M7.05 16.95l-1.414 1.414m12.728 0l-1.414-1.414M7.05 7.05L5.636 5.636M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+        <!-- Right: Clean Compact Controls -->
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Search Toggle (Mobile) / Compact Search (Desktop) -->
+          <div class="relative hidden md:block w-56 lg:w-64">
+            <svg class="pointer-events-none w-4 h-4 ios-text-secondary absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
-            <svg class="theme-icon-moon w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
-            </svg>
-          </button>
-        </div>
-
-        <!-- Search + Desktop Theme Toggle -->
-        <div class="flex items-center gap-2.5 w-full md:w-auto">
-          <div class="relative flex-1 md:w-80 lg:w-96">
-            <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 ios-text-secondary">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </span>
             <input
-              id="search-input"
+              id="search-input-desktop"
               type="search"
-              placeholder="သတင်းခေါင်းစဉ် သို့မဟုတ် ID ရှာရန်..."
               autocomplete="off"
-              class="ios-search w-full rounded-[12px] pl-10 pr-9 py-2 text-[14px] transition"
+              class="ios-search w-full rounded-full pl-9 pr-4 py-1.5 text-[13px]"
             />
-            <button
-              id="clear-search-btn"
-              type="button"
-              aria-label="ရှာဖွေမှုဖျက်ရန်"
-              class="hidden absolute inset-y-0 right-0 items-center pr-3 ios-text-secondary hover:opacity-80"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
           </div>
 
           <button
+            id="mobile-search-toggle"
             type="button"
-            data-theme-toggle
-            aria-label="Light / Dark Mode ပြောင်းရန်"
-            class="hidden md:flex ios-icon-btn w-10 h-10 rounded-full items-center justify-center shrink-0"
+            aria-label="Search"
+            class="md:hidden ios-ctrl-btn w-9 h-9 rounded-full flex items-center justify-center"
           >
-            <svg class="theme-icon-sun w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </button>
+
+          <!-- Filter & Sort Sheet Button -->
+          <button
+            id="filter-sheet-btn"
+            type="button"
+            class="ios-ctrl-btn h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-[13px] font-medium"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+            </svg>
+            <span id="filter-btn-label" class="hidden sm:inline"></span>
+            <span id="filter-active-badge" class="hidden w-2 h-2 rounded-full bg-blue-500"></span>
+          </button>
+
+          <!-- Language Switcher (MM / EN) -->
+          <div class="ios-segmented inline-flex items-center p-0.5 rounded-full" id="lang-switcher" aria-label="Language">
+            <button type="button" data-lang="my" class="ios-lang-btn active">မြန်မာ</button>
+            <button type="button" data-lang="en" class="ios-lang-btn">EN</button>
+          </div>
+
+          <!-- Light / Dark Theme Toggle -->
+          <button
+            id="theme-toggle-btn"
+            type="button"
+            aria-label="Toggle Theme"
+            class="ios-ctrl-btn w-9 h-9 rounded-full flex items-center justify-center"
+          >
+            <svg id="icon-sun" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364-6.364l-1.414 1.414M7.05 16.95l-1.414 1.414m12.728 0l-1.414-1.414M7.05 7.05L5.636 5.636M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
             </svg>
-            <svg class="theme-icon-moon w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <svg id="icon-moon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
             </svg>
           </button>
         </div>
       </div>
 
-      <!-- Multi-Select Category Pills -->
-      <nav aria-label="သတင်းကဏ္ဍများ" class="pb-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <div id="category-pills" class="flex items-center gap-1.5">
-          <button type="button" data-category="All" class="ios-pill active">အားလုံး</button>
-          <button type="button" data-category="Myanmar" class="ios-pill">မြန်မာ</button>
-          <button type="button" data-category="World" class="ios-pill">နိုင်ငံတကာ</button>
-          <button type="button" data-category="Politics" class="ios-pill">နိုင်ငံရေး</button>
-          <button type="button" data-category="Business" class="ios-pill">စီးပွားရေး</button>
-          <button type="button" data-category="Tech" class="ios-pill">နည်းပညာ</button>
-          <button type="button" data-category="Science" class="ios-pill">သိပ္ပံနှင့်အာကာသ</button>
-          <button type="button" data-category="Health" class="ios-pill">ကျန်းမာရေး</button>
-          <button type="button" data-category="General" class="ios-pill">အထွေထွေ</button>
+      <!-- Collapsible Mobile Search Bar -->
+      <div id="mobile-search-bar" class="hidden pb-3 md:hidden">
+        <div class="relative">
+          <svg class="pointer-events-none w-4 h-4 ios-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            id="search-input-mobile"
+            type="search"
+            autocomplete="off"
+            class="ios-search w-full rounded-full pl-10 pr-4 py-2 text-[14px]"
+          />
         </div>
-      </nav>
-
-      <!-- Date Filter Bar -->
-      <div class="pb-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="ios-segmented inline-flex items-center p-0.5 rounded-[10px]" id="date-quick-buttons">
-            <button type="button" data-date-preset="all" class="ios-seg-btn active">ရက်အားလုံး</button>
-            <button type="button" data-date-preset="today" class="ios-seg-btn">ယနေ့</button>
-            <button type="button" data-date-preset="yesterday" class="ios-seg-btn">မနေ့က</button>
-          </div>
-
-          <label class="ios-date-wrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] text-[13px] cursor-pointer">
-            <svg class="w-4 h-4 ios-text-secondary shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            <input id="date-picker" type="date" aria-label="ရက်စွဲရွေးချယ်ရန်" class="ios-date-input bg-transparent focus:outline-none text-[13px]" />
-          </label>
-        </div>
-
-        <span id="results-count" class="text-[12px] ios-text-secondary whitespace-nowrap"></span>
       </div>
+
+      <!-- Single Minimal Category Bar (Multi-Select Supported) -->
+      <nav class="pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="category-bar" aria-label="Categories"></nav>
     </div>
   </header>
 
-  <!-- Main Content -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-    <div id="status-banner" class="hidden mb-6 rounded-[14px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500"></div>
+  <!-- Active Filter Chips Summary (Only shown when Date/Sort/Multi-Category is active) -->
+  <div id="active-filters-bar" class="hidden max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+      <div id="active-filter-chips" class="flex flex-wrap items-center gap-1.5"></div>
+      <button id="reset-filters-btn" type="button" class="ios-accent-text font-medium hover:opacity-80"></button>
+    </div>
+  </div>
 
-    <!-- Responsive News Grid -->
-    <section
-      id="news-grid"
-      aria-live="polite"
-      class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6"
-    ></section>
+  <!-- Main Editorial Feed -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <div id="status-banner" class="hidden mb-6 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500"></div>
+
+    <!-- Hero Featured Article (Page 1 Default) -->
+    <section id="hero-slot" class="mb-7 hidden"></section>
+
+    <!-- Clean 3-Column Editorial Grid -->
+    <section id="news-grid" aria-live="polite" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></section>
 
     <!-- Empty State -->
-    <div id="empty-state" class="hidden py-20 text-center">
+    <div id="empty-state" class="hidden py-24 text-center">
       <div class="ios-card mx-auto w-14 h-14 rounded-2xl flex items-center justify-center mb-4 ios-text-secondary">
         <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2" />
         </svg>
       </div>
-      <h2 class="text-[17px] font-semibold ios-text-primary">သတင်းများ မတွေ့ရှိသေးပါ</h2>
-      <p class="text-[13.5px] ios-text-secondary mt-1">အခြားကဏ္ဍ သို့မဟုတ် ရက်စွဲကို ပြောင်းလဲရွေးချယ်ကြည့်ပါ။</p>
+      <h2 id="empty-title" class="text-[17px] font-semibold ios-text-primary"></h2>
+      <p id="empty-subtitle" class="text-[13.5px] ios-text-secondary mt-1"></p>
     </div>
 
-    <!-- Pagination -->
-    <nav
-      id="pagination"
-      aria-label="စာမျက်နှာရွေးချယ်ရန်"
-      class="hidden mt-10 flex items-center justify-center gap-3"
-    >
-      <button
-        id="prev-page-btn"
-        type="button"
-        class="ios-btn px-4 py-2 rounded-[12px] text-[13.5px] font-medium disabled:opacity-40 disabled:cursor-not-allowed transition"
-      >
-        ← ရှေ့စာမျက်နှာ
-      </button>
-      <span id="page-indicator" class="ios-card px-4 py-2 rounded-[12px] text-[13px] ios-text-secondary"></span>
-      <button
-        id="next-page-btn"
-        type="button"
-        class="ios-btn px-4 py-2 rounded-[12px] text-[13.5px] font-medium disabled:opacity-40 disabled:cursor-not-allowed transition"
-      >
-        နောက်စာမျက်နှာ →
-      </button>
+    <!-- Minimal Pagination -->
+    <nav id="pagination" aria-label="Pagination" class="hidden mt-10 flex items-center justify-center gap-3">
+      <button id="prev-page-btn" type="button" class="ios-ctrl-btn px-4 py-2 rounded-full text-[13px] font-medium disabled:opacity-40 disabled:cursor-not-allowed"></button>
+      <span id="page-indicator" class="text-[13px] ios-text-secondary px-2"></span>
+      <button id="next-page-btn" type="button" class="ios-ctrl-btn px-4 py-2 rounded-full text-[13px] font-medium disabled:opacity-40 disabled:cursor-not-allowed"></button>
     </nav>
   </main>
 
-  <!-- Clean Minimal Footer -->
-  <footer class="ios-footer py-6 mt-12">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] ios-text-secondary">
-      <p>© <span id="footer-year"></span> Update News Myanmar. All rights reserved.</p>
-      <p>နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများ</p>
+  <footer class="ios-footer py-6 mt-10">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] ios-text-secondary">
+      <p>© <span id="footer-year"></span> Update News Myanmar</p>
+      <p id="footer-tagline"></p>
     </div>
   </footer>
 
-  <!-- iOS Sheet-Style Full-Article Reader Modal -->
-  <div
-    id="article-modal"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="modal-title"
-    class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center sm:p-6 bg-black/60 backdrop-blur-md"
-  >
-    <div
-      id="modal-panel"
-      class="ios-modal relative w-full max-w-3xl max-h-[92vh] sm:rounded-[24px] rounded-t-[24px] shadow-2xl overflow-hidden flex flex-col"
-    >
-      <!-- Modal Navigation Bar -->
-      <div class="ios-modal-header flex items-center justify-between gap-3 px-5 py-3.5">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <span id="modal-category" class="badge"></span>
-          <span id="modal-public-id" class="text-[12px] font-mono ios-text-secondary"></span>
-        </div>
-        <button
-          id="modal-close-btn"
-          type="button"
-          aria-label="ပိတ်ရန်"
-          class="ios-icon-btn w-8 h-8 rounded-full flex items-center justify-center"
-        >
+  <!-- iOS Filter & Sort Bottom Sheet / Modal -->
+  <div id="filter-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-sm">
+    <div class="ios-sheet w-full max-w-md sm:rounded-[24px] rounded-t-[24px] overflow-hidden shadow-2xl">
+      <div class="ios-sheet-header flex items-center justify-between px-5 py-4">
+        <h2 id="filter-sheet-title" class="text-[16px] font-semibold ios-text-primary"></h2>
+        <button id="filter-close-btn" type="button" class="ios-ctrl-btn w-8 h-8 rounded-full flex items-center justify-center">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
 
-      <!-- Scrollable Article Body -->
+      <div class="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+        <!-- Sort Order -->
+        <div>
+          <label id="sort-section-label" class="block text-[12px] font-semibold uppercase tracking-wider ios-text-secondary mb-2"></label>
+          <div id="sort-segmented" class="ios-segmented grid grid-cols-2 p-1 rounded-[12px]">
+            <button type="button" data-sort="newest" class="ios-seg-btn active"></button>
+            <button type="button" data-sort="oldest" class="ios-seg-btn"></button>
+          </div>
+        </div>
+
+        <!-- Date Filter -->
+        <div>
+          <label id="date-section-label" class="block text-[12px] font-semibold uppercase tracking-wider ios-text-secondary mb-2"></label>
+          <div id="date-presets" class="ios-segmented grid grid-cols-3 p-1 rounded-[12px] mb-2.5">
+            <button type="button" data-date-preset="all" class="ios-seg-btn active"></button>
+            <button type="button" data-date-preset="today" class="ios-seg-btn"></button>
+            <button type="button" data-date-preset="yesterday" class="ios-seg-btn"></button>
+          </div>
+          <input id="date-picker" type="date" class="ios-date-field w-full rounded-[12px] px-3.5 py-2.5 text-[14px]" />
+        </div>
+
+        <!-- Multi-Select Categories -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label id="cat-section-label" class="block text-[12px] font-semibold uppercase tracking-wider ios-text-secondary"></label>
+            <span id="cat-multiselect-hint" class="text-[11px] ios-text-secondary"></span>
+          </div>
+          <div id="sheet-categories" class="flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+
+      <div class="ios-sheet-footer px-5 py-3.5 flex items-center justify-between gap-3">
+        <button id="sheet-reset-btn" type="button" class="text-[13.5px] font-medium ios-text-secondary hover:opacity-80"></button>
+        <button id="sheet-apply-btn" type="button" class="ios-primary-btn px-6 py-2 rounded-full text-[13.5px] font-semibold text-white"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS Reader Sheet Modal -->
+  <div id="article-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center sm:p-6 bg-black/60 backdrop-blur-md">
+    <div id="modal-panel" class="ios-sheet relative w-full max-w-3xl max-h-[92vh] sm:rounded-[24px] rounded-t-[24px] shadow-2xl overflow-hidden flex flex-col">
+      <div class="ios-sheet-header flex items-center justify-between gap-3 px-5 py-3.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="modal-category" class="badge"></span>
+          <span id="modal-public-id" class="text-[12px] font-mono ios-text-secondary"></span>
+        </div>
+        <button id="modal-close-btn" type="button" aria-label="Close" class="ios-ctrl-btn w-8 h-8 rounded-full flex items-center justify-center">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
       <div id="modal-scroll-body" class="overflow-y-auto flex-1">
         <div class="w-full aspect-video ios-media-bg overflow-hidden">
           <img id="modal-image" src="" alt="" class="w-full h-full object-cover" />
         </div>
 
-        <!-- Sticky Audio Player + iOS Segmented Speed Controls -->
-        <div id="modal-audio-wrapper" class="ios-audio-bar sticky top-0 z-10 px-5 sm:px-7 py-3">
+        <!-- Sticky Audio Bar + Speed -->
+        <div id="modal-audio-wrapper" class="ios-audio-bar sticky top-0 z-10 px-5 sm:px-8 py-3">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div class="flex items-center gap-1.5 text-[12.5px] font-semibold ios-accent-text">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
               </svg>
-              <span>အသံဖြင့် နားဆင်ရန်</span>
+              <span id="modal-audio-label"></span>
             </div>
-            <div class="ios-segmented inline-flex items-center p-0.5 rounded-[8px]" id="modal-speed-controls" aria-label="အသံအမြန်နှုန်း">
+            <div class="ios-segmented inline-flex items-center p-0.5 rounded-[8px]" id="modal-speed-controls">
               <button type="button" data-speed="0.75" class="speed-btn">0.75x</button>
               <button type="button" data-speed="1" class="speed-btn active">1x</button>
               <button type="button" data-speed="1.25" class="speed-btn">1.25x</button>
@@ -267,8 +273,8 @@
         </div>
 
         <article class="px-5 sm:px-8 py-6">
-          <p id="modal-date" class="text-[12.5px] ios-text-secondary mb-3"></p>
-          <h2 id="modal-title" class="text-[20px] sm:text-[24px] font-bold ios-text-primary burmese-heading mb-5"></h2>
+          <p id="modal-date" class="text-[12.5px] ios-text-secondary mb-2.5"></p>
+          <h2 id="modal-title" class="text-[20px] sm:text-[25px] font-bold ios-text-primary burmese-heading mb-5"></h2>
           <div id="modal-content" class="space-y-4 text-[15.5px] sm:text-[16.5px] ios-text-body burmese-body"></div>
         </article>
       </div>

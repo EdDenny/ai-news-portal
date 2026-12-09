@@ -1,19 +1,9 @@
-﻿name = "ai-news-portal-api"
+name = "ai-news-portal-api"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
-# Cloudflare D1 Database Binding
-# Create via: wrangler d1 create ai-news-portal-db
-# Then replace database_id below with the UUID returned by Wrangler.
 [[d1_databases]]
 binding = "DB"
 database_name = "ai-news-portal-db"
 database_id = "23f4ba86-e5a3-4b43-95c3-e24ab9df0323"
-
-# Required Worker Secrets (configure via `wrangler secret put <NAME>`):
-#   wrangler secret put API_SECRET
-#   wrangler secret put TELEGRAM_BOT_TOKEN
-#   wrangler secret put ADMIN_CHAT_ID
-#   wrangler secret put TELEGRAM_WEBHOOK_SECRET
-
