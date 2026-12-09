@@ -12,13 +12,14 @@
     name="keywords"
     content="Update News Myanmar, Myanmar News, မြန်မာသတင်း, နိုင်ငံတကာသတင်း, နောက်ဆုံးရသတင်း, Breaking News Myanmar, World News Burmese"
   />
-  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)" />
-  <link id="canonical-link" rel="canonical" href="./" />
+  <link id="canonical-link" rel="canonical" href="https://www.aiupdatenews.org/" />
 
   <meta property="og:site_name" content="Update News Myanmar" />
   <meta property="og:type" content="website" />
+  <meta id="og-url" property="og:url" content="https://www.aiupdatenews.org/" />
   <meta property="og:locale" content="my_MM" />
   <meta property="og:locale:alternate" content="en_US" />
   <meta id="og-title" property="og:title" content="Update News Myanmar — နေ့စဉ် နောက်ဆုံးရသတင်းများ" />
@@ -38,7 +39,7 @@
   />
   <meta id="tw-image" name="twitter:image" content="" />
 
-  <script type="application/ld+json">
+  <script id="org-jsonld" type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "NewsMediaOrganization",
@@ -47,6 +48,7 @@
       "inLanguage": "my"
     }
   </script>
+  <script id="feed-jsonld" type="application/ld+json"></script>
   <script id="article-jsonld" type="application/ld+json"></script>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -80,13 +82,13 @@
     };
   </script>
 
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="/style.css" />
 </head>
 <body class="unm-body antialiased min-h-screen flex flex-col">
   <header class="unm-header sticky top-0 z-40">
     <div class="max-w-6xl mx-auto px-4 sm:px-6">
       <div class="pt-3 pb-2.5 flex items-center justify-between gap-2">
-        <a href="./" class="flex items-center gap-2.5 min-w-0">
+        <a href="/" class="flex items-center gap-2.5 min-w-0">
           <span class="unm-logo-dot w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 text-white font-bold text-[15px] tracking-tighter">
             U
           </span>
@@ -328,6 +330,6 @@
     </div>
   </div>
 
-  <script src="./app.js" defer></script>
+  <script src="/app.js" defer></script>
 </body>
 </html>

@@ -1,6 +1,27 @@
 "use strict";
 
-const API_BASE_URL = "https://ai-news-portal-api.www-goodguys.workers.dev";
+const FALLBACK_API_BASE = "https://ai-news-portal-api.www-goodguys.workers.dev";
+let useSameOriginProxy = true;
+
+async function apiFetch(path, options = {}) {
+  const headers = { Accept: "application/json", ...(options.headers || {}) };
+  if (useSameOriginProxy) {
+    try {
+      const res = await fetch(path, { ...options, headers });
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (res.ok && ct.includes("application/json")) {
+        return res;
+      }
+      if (res.status === 404 && ct.includes("application/json")) {
+        return res;
+      }
+    } catch {
+      // Fall through to direct fallback endpoint
+    }
+    useSameOriginProxy = false;
+  }
+  return fetch(`${FALLBACK_API_BASE}${path}`, { ...options, headers });
+}
 const DEFAULT_SITE_TITLE = "Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများ";
 const DEFAULT_SITE_DESC =
   "Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နိုင်ငံရေး၊ စီးပွားရေး၊ နည်းပညာ၊ သိပ္ပံနှင့် ကျန်းမာရေး နောက်ဆုံးရသတင်းများ။";
@@ -206,9 +227,23 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+function getArticlePath(article) {
+  if (article && article.public_id && /^\d{7}$/.test(String(article.public_id))) {
+    return `/article/${encodeURIComponent(article.public_id)}`;
+  }
+  return `/?article=${encodeURIComponent(article?.id || "")}`;
+}
+
+function getArticleFullUrl(article) {
+  return `${window.location.origin}${getArticlePath(article)}`;
+}
+
 function getArticleMediaUrl(article) {
   if (!article || !article.has_image || !article.public_id) return "";
-  return `${API_BASE_URL}/api/media/${encodeURIComponent(article.public_id)}`;
+  const pubId = encodeURIComponent(article.public_id);
+  return useSameOriginProxy
+    ? `/media/${pubId}`
+    : `${FALLBACK_API_BASE}/api/media/${pubId}`;
 }
 
 window.__unmHideBrokenMedia = function (imgEl) {
@@ -221,16 +256,44 @@ function setMetaContent(id, value) {
   if (node) node.setAttribute("content", value || "");
 }
 
+function updateFeedItemListJsonLd(articles) {
+  const node = document.getElementById("feed-jsonld");
+  if (!node) return;
+  if (!Array.isArray(articles) || !articles.length) {
+    node.textContent = "";
+    return;
+  }
+  node.textContent = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    itemListElement: articles.slice(0, 12).map((art, idx) => ({
+      "@type": "ListItem",
+      position: idx + 1,
+      url: getArticleFullUrl(art),
+      name: art.title_mm,
+    })),
+  });
+}
+
 function updateSeoForHome() {
-  document.title = DEFAULT_SITE_TITLE;
+  const activeCat = state.selectedCategories.size === 1 ? [...state.selectedCategories][0] : "";
+  const pageTitle = activeCat
+    ? `${catLabel(activeCat)} သတင်းများ | Update News Myanmar`
+    : DEFAULT_SITE_TITLE;
+  const canonicalUrl = activeCat
+    ? `${window.location.origin}/?category=${encodeURIComponent(activeCat)}`
+    : `${window.location.origin}/`;
+
+  document.title = pageTitle;
   const metaDesc = document.querySelector('meta[name="description"]');
   if (metaDesc) metaDesc.setAttribute("content", DEFAULT_SITE_DESC);
   const canonical = document.getElementById("canonical-link");
-  if (canonical) canonical.setAttribute("href", window.location.origin + window.location.pathname);
+  if (canonical) canonical.setAttribute("href", canonicalUrl);
 
-  setMetaContent("og-title", DEFAULT_SITE_TITLE);
+  setMetaContent("og-url", canonicalUrl);
+  setMetaContent("og-title", pageTitle);
   setMetaContent("og-description", DEFAULT_SITE_DESC);
-  setMetaContent("tw-title", DEFAULT_SITE_TITLE);
+  setMetaContent("tw-title", pageTitle);
   setMetaContent("tw-description", DEFAULT_SITE_DESC);
 
   const ld = document.getElementById("article-jsonld");
@@ -239,9 +302,11 @@ function updateSeoForHome() {
 
 function updateSeoForArticle(article) {
   const pageTitle = `${article.title_mm} | Update News Myanmar`;
-  const desc = (article.summary_mm || "").slice(0, 160);
-  const shareUrl = `${window.location.origin}${window.location.pathname}?article=${encodeURIComponent(article.public_id || article.id)}`;
+  const desc = (article.summary_mm || article.title_mm || "").slice(0, 160);
+  const shareUrl = getArticleFullUrl(article);
   const mediaUrl = getArticleMediaUrl(article);
+  const fullMediaUrl = mediaUrl && mediaUrl.startsWith("/") ? `${window.location.origin}${mediaUrl}` : mediaUrl;
+  const pubDate = article.published_at || article.created_at;
 
   document.title = pageTitle;
   const metaDesc = document.querySelector('meta[name="description"]');
@@ -249,27 +314,47 @@ function updateSeoForArticle(article) {
   const canonical = document.getElementById("canonical-link");
   if (canonical) canonical.setAttribute("href", shareUrl);
 
+  setMetaContent("og-url", shareUrl);
   setMetaContent("og-title", pageTitle);
   setMetaContent("og-description", desc);
-  setMetaContent("og-image", mediaUrl);
+  setMetaContent("og-image", fullMediaUrl);
   setMetaContent("tw-title", pageTitle);
   setMetaContent("tw-description", desc);
-  setMetaContent("tw-image", mediaUrl);
+  setMetaContent("tw-image", fullMediaUrl);
 
   const ld = document.getElementById("article-jsonld");
   if (ld) {
     ld.textContent = JSON.stringify({
       "@context": "https://schema.org",
-      "@type": "NewsArticle",
-      headline: article.title_mm,
-      description: desc,
-      image: mediaUrl ? [mediaUrl] : undefined,
-      datePublished: article.published_at || article.created_at,
-      dateModified: article.published_at || article.created_at,
-      inLanguage: "my",
-      articleSection: article.category,
-      mainEntityOfPage: { "@type": "WebPage", "@id": shareUrl },
-      publisher: { "@type": "NewsMediaOrganization", name: "Update News Myanmar" },
+      "@graph": [
+        {
+          "@type": "NewsArticle",
+          headline: article.title_mm,
+          description: desc,
+          articleBody: article.content_mm || article.summary_mm || "",
+          image: fullMediaUrl ? [fullMediaUrl] : undefined,
+          datePublished: pubDate,
+          dateModified: pubDate,
+          inLanguage: "my",
+          articleSection: article.category,
+          mainEntityOfPage: { "@type": "WebPage", "@id": shareUrl },
+          author: { "@type": "Organization", name: "Update News Myanmar", url: `${window.location.origin}/` },
+          publisher: { "@type": "NewsMediaOrganization", name: "Update News Myanmar", url: `${window.location.origin}/` },
+        },
+        {
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "Home", item: `${window.location.origin}/` },
+            {
+              "@type": "ListItem",
+              position: 2,
+              name: article.category || "World",
+              item: `${window.location.origin}/?category=${encodeURIComponent(article.category || "World")}`,
+            },
+            { "@type": "ListItem", position: 3, name: article.title_mm, item: shareUrl },
+          ],
+        },
+      ],
     });
   }
 }
@@ -284,10 +369,9 @@ function trackArticleView(article) {
   } catch {
     // Ignore storage error
   }
-  fetch(`${API_BASE_URL}/api/news/${encodeURIComponent(pubId)}/view`, {
-    method: "POST",
-    keepalive: true,
-  }).catch(() => {});
+  const viewPath = `/api/news/${encodeURIComponent(pubId)}/view`;
+  const url = useSameOriginProxy ? viewPath : `${FALLBACK_API_BASE}${viewPath}`;
+  fetch(url, { method: "POST", keepalive: true }).catch(() => {});
 }
 
 function renderHeaderDate() {
@@ -330,7 +414,7 @@ function formatPublishedTime(isoString) {
 
 async function fetchLiveFacts() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/facts`, { headers: { Accept: "application/json" } });
+    const res = await apiFetch("/api/facts");
     if (!res.ok) return;
     const data = await res.json();
     if (Array.isArray(data.facts) && data.facts.length > 0) {
@@ -540,7 +624,7 @@ function buildImageBlock(article, isHero = false) {
   const wrapClass = isHero
     ? "article-img-wrap lg:col-span-7 aspect-video lg:aspect-auto lg:min-h-[340px] bg-black/5 dark:bg-white/5 overflow-hidden"
     : "article-img-wrap aspect-video w-full bg-black/5 dark:bg-white/5 overflow-hidden";
-  const attrs = isHero ? `fetchpriority="high"` : `loading="lazy"`;
+  const attrs = isHero ? `fetchpriority="high" decoding="async" width="800" height="450"` : `loading="lazy" decoding="async" width="800" height="450"`;
 
   return `
     <div class="${wrapClass}">
@@ -574,7 +658,7 @@ function buildHeroCard(article) {
             <span class="text-[11.5px] font-medium unm-accent-text">${escapeHtml(t("featuredLabel"))}</span>
           </div>
           <h2 class="mm-headline text-[19px] sm:text-[22px] unm-text-primary mb-3">
-            ${escapeHtml(article.title_mm)}
+            <a href="${escapeHtml(getArticlePath(article))}" class="hover:underline focus:outline-none">${escapeHtml(article.title_mm)}</a>
           </h2>
           <p class="mm-summary text-[14px] unm-text-secondary line-clamp-3">
             ${escapeHtml(article.summary_mm)}
@@ -607,7 +691,7 @@ function buildGridCard(article) {
           <span class="text-[11px] font-mono unm-text-secondary opacity-70">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
         </div>
         <h3 class="mm-headline text-[16px] sm:text-[17px] unm-text-primary mb-2.5">
-          ${escapeHtml(article.title_mm)}
+          <a href="${escapeHtml(getArticlePath(article))}" class="hover:underline focus:outline-none">${escapeHtml(article.title_mm)}</a>
         </h3>
         <p class="mm-summary text-[13.5px] unm-text-secondary line-clamp-2 mb-4 flex-1">
           ${escapeHtml(article.summary_mm)}
@@ -633,6 +717,7 @@ function renderFeed() {
 
   els.emptyState.classList.add("hidden");
 
+  updateFeedItemListJsonLd(state.articles);
   const showHero = state.page === 1 && !state.search && state.articles.length >= 2;
   if (showHero) {
     els.heroSlot.innerHTML = buildHeroCard(state.articles[0]);
@@ -694,9 +779,8 @@ function openArticleModal(article, pushHistory = true) {
   trackArticleView(article);
 
   if (pushHistory && article.public_id) {
-    const url = new URL(window.location.href);
-    url.searchParams.set("article", article.public_id);
-    window.history.pushState({ articleId: article.public_id }, "", url.toString());
+    const nextPath = getArticlePath(article);
+    window.history.pushState({ articleId: article.public_id }, "", nextPath);
   }
 }
 
@@ -709,7 +793,9 @@ function closeArticleModal(pushHistory = true) {
 
   if (pushHistory) {
     const url = new URL(window.location.href);
-    if (url.searchParams.has("article")) {
+    if (/^\/article\/\d+/.test(url.pathname)) {
+      window.history.pushState({}, "", "/");
+    } else if (url.searchParams.has("article")) {
       url.searchParams.delete("article");
       window.history.pushState({}, "", url.pathname + url.search);
     }
@@ -717,8 +803,9 @@ function closeArticleModal(pushHistory = true) {
 }
 
 async function openArticleFromUrlIfPresent() {
+  const pathMatch = window.location.pathname.match(/^\/article\/(\d{7})\/?$/);
   const params = new URLSearchParams(window.location.search);
-  const articleParam = (params.get("article") || "").trim();
+  const articleParam = pathMatch ? pathMatch[1] : (params.get("article") || "").trim();
   if (!articleParam) return;
 
   const localMatch = state.articles.find(
@@ -730,7 +817,7 @@ async function openArticleFromUrlIfPresent() {
   }
 
   try {
-    const res = await fetch(`${API_BASE_URL}/api/news/${encodeURIComponent(articleParam)}`);
+    const res = await apiFetch(`/api/news/${encodeURIComponent(articleParam)}`);
     if (!res.ok) return;
     const article = await res.json();
     if (article && article.title_mm) {
@@ -759,9 +846,7 @@ async function fetchNews() {
   if (state.search) params.set("search", state.search);
 
   try {
-    const response = await fetch(`${API_BASE_URL}/api/news?${params.toString()}`, {
-      headers: { Accept: "application/json" },
-    });
+    const response = await apiFetch(`/api/news?${params.toString()}`);
     if (!response.ok) throw new Error("Request failed");
     const data = await response.json();
 
@@ -924,8 +1009,10 @@ els.sheetApplyBtn.addEventListener("click", () => {
 });
 
 function handleCardClick(e) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const card = e.target.closest("article[data-article-id]");
   if (!card) return;
+  if (e.target.closest("a")) e.preventDefault();
   const id = Number(card.dataset.articleId);
   const article = state.articles.find((a) => a.id === id);
   if (article) openArticleModal(article, true);
@@ -935,9 +1022,7 @@ els.newsGrid.addEventListener("click", handleCardClick);
 
 els.modalShareBtn.addEventListener("click", async () => {
   if (!state.activeArticle) return;
-  const shareUrl = `${window.location.origin}${window.location.pathname}?article=${encodeURIComponent(
-    state.activeArticle.public_id || state.activeArticle.id
-  )}`;
+  const shareUrl = getArticleFullUrl(state.activeArticle);
   try {
     if (navigator.share) {
       await navigator.share({ title: state.activeArticle.title_mm, url: shareUrl });

@@ -38,15 +38,30 @@ function checkRateLimit(ip, bucketKey, maxRequests, windowMs) {
   return entry.count <= maxRequests;
 }
 
+function isTrustedOrigin(origin) {
+  if (!origin) return false;
+  return (
+    ALLOWED_ORIGINS.has(origin) ||
+    /^https:\/\/[a-z0-9-]+\.aiupdatenews\.org$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin) ||
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+  );
+}
+
 function getCorsHeaders(request) {
   const origin = (request.headers.get("Origin") || "").trim();
-  const isAllowed =
-    ALLOWED_ORIGINS.has(origin) ||
-    /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin) ||
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const isTrusted = isTrustedOrigin(origin);
+  const isReadOnly = request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS";
+
+  let allowOrigin = "https://www.aiupdatenews.org";
+  if (isTrusted) {
+    allowOrigin = origin;
+  } else if (isReadOnly) {
+    allowOrigin = "*";
+  }
 
   return {
-    "Access-Control-Allow-Origin": isAllowed ? origin : "https://www.aiupdatenews.org",
+    "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-API-Secret, X-Telegram-Bot-Api-Secret-Token",
     "Access-Control-Max-Age": "86400",
@@ -83,6 +98,7 @@ function xmlResponse(request, xml, status = 200) {
       "Cache-Control": "public, max-age=300",
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
+      "X-Robots-Tag": "index, follow",
       ...getCorsHeaders(request),
     },
   });
@@ -1139,31 +1155,83 @@ async function handleGetSingleArticle(identifier, request, env) {
 }
 
 async function handleSitemapXml(request, env) {
-  const siteBase = (env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org")
-    .trim()
-    .replace(/\/+$/, "");
+  const reqUrl = new URL(request.url);
+  const requestedOrigin = (reqUrl.searchParams.get("origin") || "").trim().replace(/\/+$/, "");
+  const fallbackBase = (env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org").trim().replace(/\/+$/, "");
+  const siteBase = isTrustedOrigin(requestedOrigin) ? requestedOrigin : fallbackBase;
 
   const rows = await env.DB.prepare(
-    `SELECT public_id, COALESCE(published_at, created_at) AS lastmod
+    `SELECT public_id, title_mm, category, image_url, COALESCE(published_at, created_at) AS lastmod
      FROM articles
      WHERE status = 'approved'
      ORDER BY COALESCE(published_at, created_at) DESC
      LIMIT 500`
   ).all();
 
-  const nowIso = new Date().toISOString();
-  const entries = [
-    `  <url>\n    <loc>${escapeXml(siteBase)}/</loc>\n    <lastmod>${escapeXml(nowIso)}</lastmod>\n    <changefreq>hourly</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+  const nowMs = Date.now();
+  const fortyEightHoursMs = 48 * 60 * 60 * 1000;
+  const nowIso = new Date(nowMs).toISOString();
+
+  const urls = [
+    `  <url>
+    <loc>${escapeXml(siteBase)}/</loc>
+    <lastmod>${escapeXml(nowIso)}</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>1.0</priority>
+  </url>`,
   ];
 
-  for (const r of rows.results || []) {
-    entries.push(
-      `  <url>\n    <loc>${escapeXml(siteBase)}/?article=${escapeXml(r.public_id)}</loc>\n    <lastmod>${escapeXml(r.lastmod || nowIso)}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.8</priority>\n  </url>`
-    );
+  for (const cat of VALID_CATEGORIES) {
+    urls.push(`  <url>
+    <loc>${escapeXml(`${siteBase}/?category=${encodeURIComponent(cat)}`)}</loc>
+    <lastmod>${escapeXml(nowIso)}</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.7</priority>
+  </url>`);
   }
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>`;
-  return xmlResponse(request, xml);
+  for (const row of rows.results || []) {
+    if (!row.public_id) continue;
+    const articleLoc = `${siteBase}/article/${row.public_id}`;
+    const lastmod = row.lastmod || nowIso;
+    const pubMs = Date.parse(lastmod);
+    const isFreshNews = !Number.isNaN(pubMs) && nowMs - pubMs <= fortyEightHoursMs;
+
+    let extras = "";
+    if (isFreshNews && row.title_mm) {
+      extras += `
+    <news:news>
+      <news:publication>
+        <news:name>Update News Myanmar</news:name>
+        <news:language>my</news:language>
+      </news:publication>
+      <news:publication_date>${escapeXml(lastmod)}</news:publication_date>
+      <news:title>${escapeXml(row.title_mm)}</news:title>
+    </news:news>`;
+    }
+    if (row.image_url && String(row.image_url).trim()) {
+      extras += `
+    <image:image>
+      <image:loc>${escapeXml(`${siteBase}/media/${row.public_id}`)}</image:loc>
+      <image:title>${escapeXml(row.title_mm || "Update News Myanmar")}</image:title>
+    </image:image>`;
+    }
+
+    urls.push(`  <url>
+    <loc>${escapeXml(articleLoc)}</loc>
+    <lastmod>${escapeXml(lastmod)}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>${extras}
+  </url>`);
+  }
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${urls.join("\n")}
+</urlset>`;
+  return xmlResponse(request, xml, 200);
 }
 
 async function handleAdminDeleteById(publicId, request, env) {
