@@ -1,7 +1,8 @@
 """
-Fast Concurrent RSS Feed Fetcher (v4) with:
+Fast Concurrent RSS Feed Fetcher (v5) with:
 - Hard 25s Global Deadline across 50 international feeds
-- Deep Image Extraction (RSS media/enclosures/HTML img + og:image + twitter:image + JSON-LD + figure img)
+- Deep Image Extraction + Live HTTP Image Verification (verify_image_loadable)
+  so broken/403/tiny placeholder images are NEVER published
 - Full-Article Text Scraper & Cross-Source Story Clustering
 """
 
@@ -32,7 +33,7 @@ USER_AGENT = (
 )
 
 TRACKING_PARAM_PREFIXES = ("utm_", "at_", "fbclid", "gclid", "mc_", "ocid", "ref", "s_cid", "ns_")
-MAX_FEED_BYTES = 2 * 1024 * 1024  # 2 MB cap per RSS feed
+MAX_FEED_BYTES = 2 * 1024 * 1024
 
 BAD_IMAGE_PATTERNS = (
     ".svg",
@@ -50,6 +51,9 @@ BAD_IMAGE_PATTERNS = (
     "doubleclick",
     "adservice",
     "scorecardresearch",
+    "logo_",
+    "/logo.",
+    "default_image",
 )
 
 STOPWORDS = {
@@ -87,6 +91,38 @@ def upgrade_image_url(url: str | None, base_url: str = "") -> str | None:
     if cleaned.startswith("http://"):
         cleaned = "https://" + cleaned[7:]
     return cleaned if is_valid_image_url(cleaned) else None
+
+
+def verify_image_loadable(url: str | None, timeout: int = 5) -> str | None:
+    """
+    Actively verify that an image URL returns HTTP 200 with a real image/* Content-Type
+    and at least 4 KB of image bytes (rejecting 403 hotlink blocks, HTML pages, and 1px trackers).
+    """
+    if not is_valid_image_url(url):
+        return None
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    try:
+        with requests.get(url, headers=headers, timeout=timeout, stream=True, allow_redirects=True) as resp:
+            if resp.status_code != 200:
+                return None
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if not ctype.startswith("image/"):
+                return None
+            if "svg" in ctype or "icon" in ctype:
+                return None
+            # Read up to 6KB to confirm it's a real photo, not a tiny blank gif
+            downloaded = 0
+            for chunk in resp.iter_content(chunk_size=2048):
+                if chunk:
+                    downloaded += len(chunk)
+                if downloaded >= 4096:
+                    return resp.url
+            return None
+    except Exception:
+        return None
 
 
 def normalize_url(raw_url: str) -> str:
@@ -182,7 +218,6 @@ def extract_rss_image(entry: Any, base_url: str = "") -> str | None:
                 if href:
                     return href
 
-    # Fallback: check <img> embedded in RSS summary/content HTML
     if entry.get("content"):
         for block in entry["content"]:
             img = _extract_img_from_html(block.get("value") or "", base_url)
@@ -260,11 +295,6 @@ def _pick_largest_srcset(srcset: str, base_url: str) -> str | None:
 
 
 def scrape_article_details(article_url: str, timeout: int = 8) -> tuple[str | None, str]:
-    """
-    Fetch an article webpage and extract both:
-    - Best available high-res editorial image (og:image -> twitter:image -> JSON-LD -> link[image_src] -> article/figure img)
-    - Clean full article body paragraphs (up to 6,000 chars)
-    """
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
@@ -280,7 +310,6 @@ def scrape_article_details(article_url: str, timeout: int = 8) -> tuple[str | No
         soup = BeautifulSoup(resp.text[:400000], "html.parser")
         image_url = None
 
-        # 1. Open Graph & Twitter meta tags
         for attr_name, attr_val in (
             ("property", "og:image:secure_url"),
             ("property", "og:image"),
@@ -295,23 +324,19 @@ def scrape_article_details(article_url: str, timeout: int = 8) -> tuple[str | No
                     image_url = cand
                     break
 
-        # 2. <link rel="image_src">
         if not image_url:
             link_tag = soup.find("link", attrs={"rel": lambda v: v and "image_src" in str(v).lower()})
             if link_tag and link_tag.get("href"):
                 image_url = upgrade_image_url(link_tag["href"], resp.url)
 
-        # 3. JSON-LD structured data (must run BEFORE decomposing <script> tags!)
         if not image_url:
             image_url = _extract_jsonld_image(soup, resp.url)
 
-        # Remove boilerplate tags before extracting article body & fallback figure images
         for unwanted in soup(["script", "style", "noscript", "header", "footer", "nav", "aside", "form", "iframe"]):
             unwanted.decompose()
 
         container = soup.find("article") or soup.find("main") or soup.body
 
-        # 4. Fallback: first editorial <img> inside <figure> or <article>
         if not image_url and container:
             for img in container.find_all("img", limit=12):
                 cand = (
@@ -492,7 +517,6 @@ def fetch_recent_articles(
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
-    # Prioritize articles that already have an RSS image, then newest first
     articles.sort(key=lambda x: (1 if x.get("image_url") else 0, x["published_epoch"]), reverse=True)
     logger.info("Total unique fresh articles collected: %d", len(articles))
     return articles

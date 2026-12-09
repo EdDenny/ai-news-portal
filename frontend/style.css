@@ -1,35 +1,35 @@
-/* Update News Myanmar — Minimalist Apple News / iOS 18 Design System (v4) */
+/* Update News Myanmar — Clean Responsive Apple News / iOS 18 Design System (v5) */
 
 :root {
   --ios-bg: #F5F5F7;
   --ios-surface: #FFFFFF;
   --ios-surface-2: #EFEFF4;
-  --ios-header-bg: rgba(245, 245, 247, 0.85);
+  --ios-header-bg: rgba(245, 245, 247, 0.88);
   --ios-border: rgba(0, 0, 0, 0.08);
   --ios-text-primary: #1D1D1F;
   --ios-text-body: #2C2C2E;
   --ios-text-secondary: #6E6E73;
   --ios-accent: #007AFF;
-  --ios-facts-bg: linear-gradient(135deg, rgba(0, 122, 255, 0.06), rgba(88, 86, 214, 0.05));
-  --ios-facts-border: rgba(0, 122, 255, 0.16);
-  --ios-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-  --ios-shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.09);
+  --ios-facts-bg: #FFFFFF;
+  --ios-facts-border: rgba(0, 122, 255, 0.22);
+  --ios-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  --ios-shadow-hover: 0 10px 26px rgba(0, 0, 0, 0.09);
 }
 
 html.dark {
-  --ios-bg: #000000;
-  --ios-surface: #1C1C1E;
-  --ios-surface-2: #2C2C2E;
-  --ios-header-bg: rgba(16, 16, 18, 0.84);
-  --ios-border: rgba(255, 255, 255, 0.1);
+  --ios-bg: #0B0B0D;
+  --ios-surface: #161618;
+  --ios-surface-2: #242426;
+  --ios-header-bg: rgba(11, 11, 13, 0.88);
+  --ios-border: rgba(255, 255, 255, 0.09);
   --ios-text-primary: #F5F5F7;
   --ios-text-body: #E5E5EA;
   --ios-text-secondary: #98989D;
   --ios-accent: #0A84FF;
-  --ios-facts-bg: linear-gradient(135deg, rgba(10, 132, 255, 0.14), rgba(94, 92, 230, 0.1));
-  --ios-facts-border: rgba(10, 132, 255, 0.28);
-  --ios-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
-  --ios-shadow-hover: 0 14px 32px rgba(0, 0, 0, 0.55);
+  --ios-facts-bg: #16161A;
+  --ios-facts-border: rgba(10, 132, 255, 0.3);
+  --ios-shadow: 0 2px 12px rgba(0, 0, 0, 0.32);
+  --ios-shadow-hover: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
 
 .ios-body {
@@ -91,9 +91,9 @@ html.dark {
   background: var(--ios-surface-2);
 }
 .ios-lang-btn {
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: 9999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--ios-text-secondary);
   transition: all 0.18s ease;
@@ -101,7 +101,7 @@ html.dark {
 .ios-lang-btn.active {
   background: var(--ios-surface);
   color: var(--ios-text-primary);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 }
 
 .ios-seg-option {
@@ -118,15 +118,16 @@ html.dark {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 
-/* Live 30-Min News Facts Card */
+/* Clean Editorial Live News Facts Card */
 .ios-facts-card {
   background: var(--ios-facts-bg);
-  border: 1px solid var(--ios-facts-border);
+  border: 0.5px solid var(--ios-facts-border);
+  border-left: 3.5px solid var(--ios-accent);
   box-shadow: var(--ios-shadow);
 }
 .facts-live-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 9999px;
   background-color: var(--ios-accent);
   box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.22);
@@ -141,7 +142,7 @@ html.dark {
   height: 6px;
   border-radius: 9999px;
   background: var(--ios-text-secondary);
-  opacity: 0.35;
+  opacity: 0.3;
   transition: all 0.2s ease;
 }
 .facts-dot.active {
@@ -152,7 +153,7 @@ html.dark {
 
 /* Category Pills */
 .cat-pill {
-  padding: 6px 14px;
+  padding: 5px 13px;
   border-radius: 9999px;
   font-size: 13px;
   font-weight: 500;
@@ -199,11 +200,22 @@ html.dark {
   background: var(--ios-surface);
   border: 0.5px solid var(--ios-border);
   box-shadow: var(--ios-shadow);
-  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 .ios-card-hover:hover {
   transform: translateY(-2px);
   box-shadow: var(--ios-shadow-hover);
+}
+
+/* Burmese Readable Typography */
+.mm-headline {
+  font-weight: 600;
+  line-height: 1.72;
+  letter-spacing: 0.005em;
+  word-break: break-word;
+}
+.mm-summary {
+  line-height: 1.82;
 }
 
 /* Sheets & Modals */

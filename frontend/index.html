@@ -40,7 +40,7 @@
   />
   <meta id="tw-image" name="twitter:image" content="" />
 
-  <!-- RSS Feed Discovery for Search Engines & Google Discover -->
+  <!-- RSS Feed Discovery -->
   <link
     rel="alternate"
     type="application/rss+xml"
@@ -48,7 +48,7 @@
     href="https://ai-news-portal-api.www-goodguys.workers.dev/rss.xml"
   />
 
-  <!-- Structured Data (WebSite + NewsMediaOrganization) -->
+  <!-- Structured Data -->
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -94,26 +94,26 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body class="ios-body antialiased min-h-screen flex flex-col">
-  <!-- Clean Apple News / iOS 18 Top Navigation Bar -->
+  <!-- Clean, Zero-Truncation Responsive Apple News Header -->
   <header class="ios-header sticky top-0 z-40">
     <div class="max-w-6xl mx-auto px-4 sm:px-6">
-      <div class="h-16 flex items-center justify-between gap-3">
-        <!-- Brand -->
+      <!-- Row 1: Full Brand Title (never truncated on mobile) + Lang & Theme -->
+      <div class="pt-3 pb-2.5 flex items-center justify-between gap-2">
         <a href="./" class="flex items-center gap-2.5 min-w-0">
           <span class="ios-logo-dot w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 text-white font-bold text-[15px] tracking-tighter">
             U
           </span>
           <div class="min-w-0">
-            <h1 class="text-[17px] sm:text-[19px] font-bold tracking-tight ios-text-primary truncate leading-none">
+            <h1 class="text-[16px] sm:text-[19px] font-bold tracking-tight ios-text-primary leading-tight whitespace-nowrap">
               Update News Myanmar
             </h1>
-            <p id="current-date-label" class="text-[11px] ios-text-secondary mt-1 truncate leading-none"></p>
+            <p id="current-date-label" class="text-[11px] ios-text-secondary mt-0.5 truncate leading-none"></p>
           </div>
         </a>
 
-        <!-- Compact Controls -->
-        <div class="flex items-center gap-2 shrink-0">
-          <div class="relative hidden md:block w-56 lg:w-64">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <!-- Desktop Inline Search & Filter -->
+          <div class="relative hidden lg:block w-60">
             <svg class="pointer-events-none w-4 h-4 ios-text-secondary absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
@@ -126,41 +126,29 @@
           </div>
 
           <button
-            id="mobile-search-toggle"
+            id="filter-sheet-btn-desktop"
             type="button"
-            aria-label="Search"
-            class="md:hidden ios-ctrl-btn w-9 h-9 rounded-full flex items-center justify-center"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </button>
-
-          <!-- Filter & Sort Sheet Button -->
-          <button
-            id="filter-sheet-btn"
-            type="button"
-            class="ios-ctrl-btn h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-[13px] font-medium"
+            class="hidden lg:inline-flex ios-ctrl-btn h-9 px-3.5 rounded-full items-center gap-1.5 text-[13px] font-medium"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
             </svg>
-            <span id="filter-btn-label" class="hidden sm:inline"></span>
-            <span id="filter-active-badge" class="hidden w-2 h-2 rounded-full bg-blue-500"></span>
+            <span id="filter-btn-label-desktop"></span>
+            <span class="filter-active-dot hidden w-2 h-2 rounded-full bg-blue-500"></span>
           </button>
 
-          <!-- Language Switcher (MM / EN) -->
+          <!-- Language Switcher (Compact) -->
           <div class="ios-segmented inline-flex items-center p-0.5 rounded-full" id="lang-switcher" aria-label="Language">
-            <button type="button" data-lang="my" class="ios-lang-btn active">မြန်မာ</button>
+            <button type="button" data-lang="my" class="ios-lang-btn active">MM</button>
             <button type="button" data-lang="en" class="ios-lang-btn">EN</button>
           </div>
 
-          <!-- Light / Dark Theme Toggle -->
+          <!-- Theme Toggle -->
           <button
             id="theme-toggle-btn"
             type="button"
             aria-label="Toggle Theme"
-            class="ios-ctrl-btn w-9 h-9 rounded-full flex items-center justify-center"
+            class="ios-ctrl-btn w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center"
           >
             <svg id="icon-sun" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364-6.364l-1.414 1.414M7.05 16.95l-1.414 1.414m12.728 0l-1.414-1.414M7.05 7.05L5.636 5.636M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
@@ -172,9 +160,9 @@
         </div>
       </div>
 
-      <!-- Collapsible Mobile Search Bar -->
-      <div id="mobile-search-bar" class="hidden pb-3 md:hidden">
-        <div class="relative">
+      <!-- Row 2 (Mobile & Tablet): Clean Search Bar + Filter Button -->
+      <div class="lg:hidden pb-2.5 flex items-center gap-2">
+        <div class="relative flex-1">
           <svg class="pointer-events-none w-4 h-4 ios-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
@@ -182,18 +170,29 @@
             id="search-input-mobile"
             type="search"
             autocomplete="off"
-            class="ios-search w-full rounded-full pl-10 pr-4 py-2 text-[14px]"
+            class="ios-search w-full rounded-full pl-9 pr-4 py-1.5 text-[13.5px]"
           />
         </div>
+        <button
+          id="filter-sheet-btn-mobile"
+          type="button"
+          class="ios-ctrl-btn h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-[12.5px] font-medium shrink-0"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+          </svg>
+          <span id="filter-btn-label-mobile"></span>
+          <span class="filter-active-dot hidden w-2 h-2 rounded-full bg-blue-500"></span>
+        </button>
       </div>
 
-      <!-- Multi-Select Category Bar -->
+      <!-- Row 3: Clean Multi-Select Category Bar -->
       <nav class="pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="category-bar" aria-label="Categories"></nav>
     </div>
   </header>
 
   <!-- Active Filter Chips Summary -->
-  <div id="active-filters-bar" class="hidden max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4">
+  <div id="active-filters-bar" class="hidden max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3.5">
     <div class="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
       <div id="active-filter-chips" class="flex flex-wrap items-center gap-1.5"></div>
       <button id="reset-filters-btn" type="button" class="ios-accent-text font-medium hover:opacity-80"></button>
@@ -201,19 +200,19 @@
   </div>
 
   <!-- Main Editorial Feed -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7">
-    <div id="status-banner" class="hidden mb-6 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500"></div>
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-7">
+    <div id="status-banner" class="hidden mb-5 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500"></div>
 
-    <!-- 30-Minute Live News-Related Quick Facts Banner -->
-    <section id="facts-section" aria-label="Live News Facts" class="hidden mb-6">
-      <div class="ios-facts-card rounded-[20px] p-4 sm:p-5">
-        <div class="flex items-center justify-between gap-3 mb-2.5">
+    <!-- Clean, Easy-to-Read 30-Minute Live News Facts Card -->
+    <section id="facts-section" aria-label="Live News Facts" class="hidden mb-5 sm:mb-7">
+      <div class="ios-facts-card rounded-[18px] px-4 py-3.5 sm:px-5 sm:py-4">
+        <div class="flex items-center justify-between gap-2 mb-2">
           <div class="flex items-center gap-2 min-w-0">
             <span class="facts-live-dot shrink-0"></span>
-            <span id="facts-heading" class="text-[12px] font-semibold uppercase tracking-wide ios-accent-text truncate"></span>
-            <span id="facts-cat-pill" class="ios-badge text-[10.5px] hidden sm:inline-flex"></span>
+            <span id="facts-heading" class="text-[12px] font-semibold tracking-wide ios-accent-text truncate"></span>
+            <span id="facts-counter" class="text-[11px] font-mono ios-text-secondary"></span>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 shrink-0">
             <button id="facts-prev-btn" type="button" aria-label="Previous fact" class="ios-ctrl-btn w-7 h-7 rounded-full flex items-center justify-center">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
@@ -226,8 +225,8 @@
             </button>
           </div>
         </div>
-        <p id="facts-text" class="text-[14px] sm:text-[14.5px] leading-[1.75] ios-text-primary font-medium transition-opacity duration-300"></p>
-        <div class="mt-3 flex items-center justify-between gap-2">
+        <p id="facts-text" class="text-[14.5px] sm:text-[15.5px] leading-[1.85] ios-text-primary transition-opacity duration-200"></p>
+        <div class="mt-2.5 flex items-center justify-between gap-2">
           <div id="facts-dots" class="flex items-center gap-1.5"></div>
           <span id="facts-updated-label" class="text-[11px] ios-text-secondary"></span>
         </div>
@@ -235,10 +234,10 @@
     </section>
 
     <!-- Hero Featured Article -->
-    <section id="hero-slot" class="mb-7 hidden"></section>
+    <section id="hero-slot" class="mb-5 sm:mb-7 hidden"></section>
 
-    <!-- 3-Column Editorial Grid -->
-    <section id="news-grid" aria-live="polite" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></section>
+    <!-- Responsive Editorial Grid -->
+    <section id="news-grid" aria-live="polite" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"></section>
 
     <!-- Empty State -->
     <div id="empty-state" class="hidden py-24 text-center">
@@ -252,7 +251,7 @@
     </div>
 
     <!-- Pagination -->
-    <nav id="pagination" aria-label="Pagination" class="hidden mt-10 flex items-center justify-center gap-3">
+    <nav id="pagination" aria-label="Pagination" class="hidden mt-8 sm:mt-10 flex items-center justify-center gap-3">
       <button id="prev-page-btn" type="button" class="ios-ctrl-btn px-4 py-2 rounded-full text-[13px] font-medium disabled:opacity-40 disabled:cursor-not-allowed"></button>
       <span id="page-indicator" class="text-[13px] ios-text-secondary px-2"></span>
       <button id="next-page-btn" type="button" class="ios-ctrl-btn px-4 py-2 rounded-full text-[13px] font-medium disabled:opacity-40 disabled:cursor-not-allowed"></button>
@@ -274,7 +273,7 @@
     </div>
   </footer>
 
-  <!-- iOS Filter & Sort Bottom Sheet / Modal -->
+  <!-- iOS Filter & Sort Bottom Sheet -->
   <div id="filter-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-sm">
     <div class="ios-sheet w-full max-w-md sm:rounded-[24px] rounded-t-[24px] overflow-hidden shadow-2xl">
       <div class="ios-sheet-header flex items-center justify-between px-5 py-4">
@@ -321,10 +320,10 @@
     </div>
   </div>
 
-  <!-- Clean Full Article Reader Modal (No Audio) -->
+  <!-- Clean Full Article Reader Modal -->
   <div id="article-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center sm:p-5 bg-black/55 backdrop-blur-sm">
     <div class="ios-sheet relative w-full max-w-2xl max-h-[92vh] sm:rounded-[26px] rounded-t-[26px] overflow-hidden flex flex-col shadow-2xl">
-      <div class="ios-sheet-header flex items-center justify-between gap-3 px-5 py-3.5 shrink-0">
+      <div class="ios-sheet-header flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
           <span id="modal-category" class="ios-badge"></span>
           <span id="modal-public-id" class="text-[12px] font-mono ios-text-secondary"></span>
@@ -349,13 +348,13 @@
       </div>
 
       <article id="modal-scroll-body" class="overflow-y-auto">
-        <div class="w-full aspect-video bg-black/5 dark:bg-white/5 overflow-hidden">
+        <div id="modal-image-wrap" class="w-full aspect-video bg-black/5 dark:bg-white/5 overflow-hidden">
           <img id="modal-image" src="" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />
         </div>
 
         <div class="p-5 sm:p-7">
           <time id="modal-date" class="block text-[12.5px] ios-text-secondary mb-2.5"></time>
-          <h2 id="modal-title" class="text-[21px] sm:text-[25px] font-bold leading-[1.45] ios-text-primary mb-5"></h2>
+          <h2 id="modal-title" class="text-[20px] sm:text-[24px] font-semibold leading-[1.68] ios-text-primary mb-5"></h2>
           <div id="modal-content" class="space-y-4 text-[15.5px] leading-[1.95] ios-text-body"></div>
         </div>
       </article>

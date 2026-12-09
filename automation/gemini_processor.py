@@ -1,9 +1,8 @@
 """
-Gemini Multi-Key Rotation Engine (v4):
+Gemini Multi-Key Rotation Engine (v5):
 - Strict Pyidaungsu/Unicode Burmese Orthography & Self-Proofread Prompt
-- Programmatic Burmese Script Sanitizer (eliminates stray Indic/Telugu/Thai/Zero-Width characters)
-- Multi-Source Journalist Synthesis (zero source outlet names, zero AI phrasing)
-- 30-Minute Live News-Related Quick Facts Generator (Burmese + English)
+- Concise, punchy, easy-to-read Burmese headlines (no overly long run-on titles)
+- Ultra-clear, 1-sentence 30-Minute Live News Facts (Burmese + English)
 """
 
 from __future__ import annotations
@@ -41,40 +40,32 @@ Your Burmese must be 100% indistinguishable from an experienced human Burmese jo
 CRITICAL MYANMAR SPELLING & UNICODE RULES (ZERO TOLERANCE):
 1. SCRIPT PURITY: Output ONLY standard Myanmar Unicode (U+1000–U+109F), standard English letters/digits for international acronyms/names (e.g. UN, EU, AI, NASA, GDP, AfD), and standard punctuation. NEVER mix Telugu, Tamil, Devanagari, Thai, Lao, Khmer, or garbled combining characters into Burmese words!
 2. EXACT SPELLING & TRANSLITERATION:
-   - Always check every syllable's consonant, medial (ျ ြ ွ ှ), vowel (ါ ာ ိ ီ ု ူ ေ ဲ), and final consonant + asat (်) carefully.
    - Standard Burmese spellings:
      Iran = အီရန် (NEVER အဂ်ရာန်), Iraq = အီရတ်, Israel = အစ္စရေး, Ukraine = ယူကရိန်း, Russia = ရုရှား,
      United States = အမေရိကန်ပြည်ထောင်စု / အမေရိကန်, China = တရုတ်, Europe = ဥရောပ,
      Germany = ဂျာမနီ, France = ပြင်သစ်, Britain/UK = ဗြိတိန်, Japan = ဂျပန်, South Korea = တောင်ကိုရီးယား,
      Thailand = ထိုင်း, India = အိန္ဒိယ, Myanmar = မြန်မာ, ASEAN = အာဆီယံ, UN = ကုလသမဂ္ဂ.
-   - For unfamiliar foreign personal names or small towns where Burmese phonetic transliteration might look awkward or produce stacked-consonant errors, write the clean Burmese phonetic form OR include the official English spelling cleanly in parentheses once (e.g., ဥလ်ရစ်ချ် ဆီးဂ်မွန် (Ulrich Siegmund)), and NEVER use broken virama/stacked consonants.
-3. SELF-PROOFREAD BEFORE OUTPUT: Before returning JSON, silently proofread your `title_mm`, `summary_mm`, and `content_mm` word by word for spelling accuracy, natural Burmese sentence flow, and zero typos.
+   - For unfamiliar foreign names, write clean Burmese phonetics (or include official English in parentheses once) and NEVER use broken stacked consonants.
+3. SELF-PROOFREAD BEFORE OUTPUT: Silently proofread `title_mm`, `summary_mm`, and `content_mm` word by word before returning JSON.
 
 EDITORIAL RULES:
-1. Relevance (`is_relevant`):
-   - `true` for genuinely newsworthy stories across Myanmar, World breaking news, Politics, Business/Economy, Tech, Science/Space, Health, or major General news.
-   - `false` for minor local foreign crime/traffic accidents, routine sports box scores, celebrity gossip, or shopping/coupon promos.
-2. Deduplication (`is_duplicate_topic`):
-   - Return `true` if `recent_titles` from the last 24 hours already covered the exact same news event.
-3. Category (`category`):
-   - Strictly ONE of: "Myanmar", "World", "Politics", "Business", "Tech", "Science", "Health", "General".
-4. Zero Source Attribution & Zero AI Tone:
-   - Synthesize facts, quotes, figures, dates, and background from the PRIMARY ARTICLE and RELATED COVERAGE.
-   - NEVER mention news agency/outlet names (no "BBC အရ", "CNBC သတင်းအရ", "Fox News", "Reuters", "NYT", etc.) and NEVER include URLs.
-   - NEVER mention "AI" or robotic filler phrases.
-5. Depth & SEO Quality:
-   - `title_mm`: Crisp, natural, SEO-friendly Burmese news headline (no outer quotes).
-   - `summary_mm`: 2 to 3 clear, accurate Burmese sentences summarizing the key story.
-   - `content_mm`: Thorough **5 to 7 well-crafted paragraphs** separated by double newlines (`\\n\\n`), strictly grounded in the provided texts without inventing facts.
+1. Relevance (`is_relevant`): `true` for genuinely newsworthy Myanmar/International/Politics/Business/Tech/Science/Health/General news; `false` for minor foreign local crime/traffic, sports box scores, gossip, or promos.
+2. Deduplication (`is_duplicate_topic`): Return `true` if `recent_titles` from the last 24 hours already covered the exact same news event.
+3. Category (`category`): Strictly ONE of "Myanmar", "World", "Politics", "Business", "Tech", "Science", "Health", "General".
+4. Zero Source Attribution & Zero AI Tone: NEVER mention news agency/outlet names or URLs; never mention "AI".
+5. Crisp Headlines & Deep Reporting:
+   - `title_mm`: Crisp, punchy, easy-to-read Burmese newspaper headline (ideally 8–14 words so it reads cleanly on mobile without run-on clutter; no outer quotes).
+   - `summary_mm`: 2 crisp, clear Burmese sentences summarizing the lead story.
+   - `content_mm`: Thorough **5 to 7 well-developed paragraphs** separated by double newlines (`\\n\\n`), strictly grounded in the provided texts.
 """
 
 FACTS_SYSTEM_INSTRUCTION = """You are a senior Burmese & English newsroom editor for "Update News Myanmar".
-Given the latest breaking news headlines and summaries from the past 30 minutes, write 4 concise, fascinating, 100% factual "Quick News Facts" (သတင်းနောက်ကွယ်မှ ဗဟုသုတတိုများ) directly connected to these latest stories.
+Given the latest breaking news stories from the past 30 minutes, write 4 ultra-clear, crisp, easy-to-read "Quick News Facts" (သတင်းဗဟုသုတတို) directly tied to these latest stories.
 
-RULES:
-- Each fact must provide interesting, verified background context, historical/economic/scientific perspective, or a key takeaway linked directly to one of the latest news topics.
-- Each `fact_mm` must be 1 to 2 crisp, natural sentences in **100% spotless Myanmar Unicode spelling** (strictly NO foreign/Indic/Telugu/Thai characters, NO typos, NO outlet names, NO "AI" mentions).
-- Each `fact_en` must be the matching crisp 1 to 2 sentence English version.
+STRICT READABILITY RULES:
+- Each `fact_mm` MUST be **1 short, crystal-clear Burmese sentence** (about 15–28 Burmese words max) that a reader can understand in 3 seconds on a phone screen.
+- Use simple, natural, spotless Myanmar Unicode spelling (ZERO foreign/Indic/Telugu/Thai characters, ZERO jargon clutter, ZERO outlet names, ZERO "AI" mentions).
+- Each `fact_en` MUST be the matching crisp 1-sentence English version (under 24 words).
 - Assign each fact one category from: "Myanmar", "World", "Politics", "Business", "Tech", "Science", "Health", "General".
 - Return strict JSON.
 """
@@ -123,25 +114,19 @@ COMMON_BURMESE_FIXES = {
     "အီဂ်ရာန်": "အီရန်",
     "အဂ်ရတ်": "အီရတ်",
     "အစ္စရေလ်": "အစ္စရေး",
-    "အမေရိကန်ပြည်ထောင်စု၏": "အမေရိကန်ပြည်ထောင်စု၏",
 }
 
-# Strip foreign Indic/SE-Asian scripts & zero-width artifacts that sometimes slip into LLM Burmese output
 FOREIGN_SCRIPT_RE = re.compile(
     r"[\u0900-\u0DFF\u0E00-\u0FFF\u1780-\u17FF\u200B\u200C\u200D\uFEFF]"
 )
 
 
 def sanitize_burmese_text(text: str) -> str:
-    """Enforce clean Myanmar Unicode, strip stray foreign script/zero-width chars, and normalize paragraphs."""
     if not text:
         return ""
     cleaned = unicodedata.normalize("NFC", str(text)).strip()
-    # Remove any stray Telugu/Devanagari/Tamil/Thai/Khmer/ZWSP/ZWNJ/ZWJ characters
     cleaned = FOREIGN_SCRIPT_RE.sub("", cleaned)
-    # Remove accidental double virama or broken stacked virama sequences
     cleaned = re.sub(r"\u1039{2,}", "\u1039", cleaned)
-    # Remove URLs if any slipped in
     cleaned = re.sub(r"https?://\S+", "", cleaned)
     for bad, good in COMMON_BURMESE_FIXES.items():
         cleaned = cleaned.replace(bad, good)
@@ -166,8 +151,6 @@ def _is_rotatable_error(exc: Exception) -> bool:
 
 
 class GeminiNewsProcessor:
-    """Round-robin multi-key Gemini API client for Burmese news synthesis & live news facts."""
-
     def __init__(self, api_keys: list[str] | None = None) -> None:
         if api_keys is None:
             raw = os.getenv("GEMINI_API_KEYS", "")
@@ -244,7 +227,7 @@ class GeminiNewsProcessor:
             f"PRIMARY ARTICLE FULL TEXT:\n{primary_text}"
             f"{related_section}\n\n"
             f"RECENT TITLES ALREADY COVERED (LAST 24 HOURS):\n{recent_block}\n\n"
-            "Write a thorough 5-7 paragraph Burmese news article with 100% spotless Myanmar Unicode spelling, zero foreign script characters, zero outlet names, and return strict JSON."
+            "Write a crisp, concise Burmese headline and a thorough 5-7 paragraph Burmese news report with 100% spotless Myanmar Unicode spelling, zero foreign script characters, zero outlet names, and return strict JSON."
         )
 
     def process_article(
@@ -275,7 +258,6 @@ class GeminiNewsProcessor:
         }
 
     def generate_news_facts(self, latest_stories: list[dict[str, str]]) -> list[dict[str, str]]:
-        """Generate 4 concise Burmese + English Quick Facts tied directly to the latest news."""
         if not latest_stories:
             return []
 
@@ -283,16 +265,16 @@ class GeminiNewsProcessor:
         for idx, item in enumerate(latest_stories[:10], start=1):
             cat = item.get("category", "World")
             title = item.get("title", "")
-            summary = item.get("summary", "")[:350]
+            summary = item.get("summary", "")[:300]
             lines.append(f"{idx}. [{cat}] {title}\n   {summary}")
 
         prompt = (
             "LATEST BREAKING NEWS STORIES (UPDATED EVERY 30 MINUTES):\n\n"
             + "\n\n".join(lines)
-            + "\n\nGenerate 4 short, engaging, accurate news-related facts (both spotless Myanmar Unicode `fact_mm` and crisp English `fact_en`) directly connected to these latest stories."
+            + "\n\nGenerate 4 ultra-clear, crisp 1-sentence news-related facts (spotless `fact_mm` and crisp `fact_en`) directly tied to these stories."
         )
 
-        parsed = self._call_json(FACTS_SYSTEM_INSTRUCTION, prompt, FACTS_RESPONSE_SCHEMA, temperature=0.35)
+        parsed = self._call_json(FACTS_SYSTEM_INSTRUCTION, prompt, FACTS_RESPONSE_SCHEMA, temperature=0.3)
         if not parsed or not isinstance(parsed.get("facts"), list):
             return []
 

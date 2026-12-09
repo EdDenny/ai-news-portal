@@ -1,32 +1,17 @@
 /**
- * Update News Myanmar — Minimalist iOS 18 News Portal App (v4)
- * - Audio completely removed
- * - 30-Minute Live News-Related Quick Facts Banner on Home Page
- * - Full Dynamic SEO (Document title, OG/Twitter meta, Canonical URL, NewsArticle JSON-LD, ?article=ID deep links)
- * - Per-Article View Count Tracking (session-deduplicated POST /api/news/:public_id/view)
- * - Bulletproof image loading with referrerpolicy="no-referrer" + editorial fallback
- * - Bilingual UI (Burmese / English), Light/Dark Mode, Multi-Select 8 Categories, Date Filter & Sort
+ * Update News Myanmar — Clean Responsive Apple News App (v5)
+ * - Routes article photos through Cloudflare Worker /api/img proxy (with direct fallback)
+ *   so hotlink/CDN/VPN blocked images load reliably on every device
+ * - Full, untruncated Burmese headlines with comfortable vertical spacing
+ * - Zero header truncation on mobile screens
+ * - Ultra-clean, readable 30-Minute Live News Facts card
+ * - Full Dynamic SEO + Per-Article View Count Tracking
  */
 
 const API_BASE_URL = "https://ai-news-portal-api.www-goodguys.workers.dev";
 const DEFAULT_SITE_TITLE = "Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများ";
 const DEFAULT_SITE_DESC =
   "Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နိုင်ငံရေး၊ စီးပွားရေး၊ နည်းပညာ၊ သိပ္ပံနှင့် ကျန်းမာရေး နောက်ဆုံးရသတင်းများ။";
-
-const FALLBACK_IMAGE_URI =
-  "data:image/svg+xml;charset=UTF-8," +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
-      <defs>
-        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#1C1C1E"/>
-          <stop offset="100%" stop-color="#2C2C2E"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="450" fill="url(#bg)"/>
-      <text x="400" y="235" fill="#98989D" font-family="-apple-system, sans-serif" font-size="24" font-weight="600" text-anchor="middle">Update News Myanmar</text>
-    </svg>`
-  );
 
 const CATEGORY_LIST = [
   { key: "Myanmar",  my: "မြန်မာ",            en: "Myanmar",  cls: "badge-myanmar" },
@@ -59,11 +44,10 @@ const I18N = {
     reset: "ပြန်ဖျက်ရန်",
     apply: "အတည်ပြုရန်",
     clearAll: "အားလုံးပြန်ဖျက်ရန်",
-    readMore: "အပြည့်အစုံ ဖတ်ရန်",
     shareLink: "လင့်ခ်ကူးရန်",
     copiedLink: "ကူးပြီးပါပြီ",
-    factsHeading: "နောက်ဆုံးရသတင်း ဗဟုသုတတိုများ",
-    factsUpdated: (timeStr) => `အပ်ဒိတ်: ${timeStr}`,
+    factsHeading: "သတင်းဗဟုသုတတို",
+    factsUpdated: (timeStr) => `${timeStr}`,
     emptyTitle: "သတင်းများ မတွေ့ရှိသေးပါ",
     emptySubtitle: "အခြားကဏ္ဍ သို့မဟုတ် ရက်စွဲကို ပြောင်းလဲကြည့်ပါ။",
     prevPage: "← ရှေ့စာမျက်နှာ",
@@ -93,11 +77,10 @@ const I18N = {
     reset: "Reset",
     apply: "Apply",
     clearAll: "Clear all",
-    readMore: "Read full story",
     shareLink: "Copy link",
     copiedLink: "Copied!",
-    factsHeading: "Live News Quick Facts",
-    factsUpdated: (timeStr) => `Updated ${timeStr}`,
+    factsHeading: "Quick News Fact",
+    factsUpdated: (timeStr) => `${timeStr}`,
     emptyTitle: "No articles found",
     emptySubtitle: "Try adjusting your selected categories, date, or search keyword.",
     prevPage: "← Previous",
@@ -143,11 +126,10 @@ const els = {
   footerTagline: document.getElementById("footer-tagline"),
   searchDesktop: document.getElementById("search-input-desktop"),
   searchMobile: document.getElementById("search-input-mobile"),
-  mobileSearchToggle: document.getElementById("mobile-search-toggle"),
-  mobileSearchBar: document.getElementById("mobile-search-bar"),
-  filterSheetBtn: document.getElementById("filter-sheet-btn"),
-  filterBtnLabel: document.getElementById("filter-btn-label"),
-  filterActiveBadge: document.getElementById("filter-active-badge"),
+  filterSheetBtnDesktop: document.getElementById("filter-sheet-btn-desktop"),
+  filterSheetBtnMobile: document.getElementById("filter-sheet-btn-mobile"),
+  filterBtnLabelDesktop: document.getElementById("filter-btn-label-desktop"),
+  filterBtnLabelMobile: document.getElementById("filter-btn-label-mobile"),
   langSwitcher: document.getElementById("lang-switcher"),
   themeToggleBtn: document.getElementById("theme-toggle-btn"),
   iconSun: document.getElementById("icon-sun"),
@@ -160,7 +142,7 @@ const els = {
   // Live Facts
   factsSection: document.getElementById("facts-section"),
   factsHeading: document.getElementById("facts-heading"),
-  factsCatPill: document.getElementById("facts-cat-pill"),
+  factsCounter: document.getElementById("facts-counter"),
   factsText: document.getElementById("facts-text"),
   factsDots: document.getElementById("facts-dots"),
   factsUpdatedLabel: document.getElementById("facts-updated-label"),
@@ -198,6 +180,7 @@ const els = {
   modalScrollBody: document.getElementById("modal-scroll-body"),
   modalCategory: document.getElementById("modal-category"),
   modalPublicId: document.getElementById("modal-public-id"),
+  modalImageWrap: document.getElementById("modal-image-wrap"),
   modalImage: document.getElementById("modal-image"),
   modalDate: document.getElementById("modal-date"),
   modalTitle: document.getElementById("modal-title"),
@@ -234,6 +217,26 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+
+/* ---------- Proxied Image Helper (Fixes Hotlink/CDN/VPN Blocks) ---------- */
+function getProxiedImageUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return "";
+  return `${API_BASE_URL}/api/img?url=${encodeURIComponent(trimmed)}`;
+}
+
+// Global image error handler: try direct URL once, then hide empty container cleanly
+window.__unmImgFallback = function (imgEl) {
+  const direct = imgEl.dataset.directSrc || "";
+  if (!imgEl.dataset.triedDirect && direct) {
+    imgEl.dataset.triedDirect = "1";
+    imgEl.src = direct;
+    return;
+  }
+  const wrap = imgEl.closest(".article-img-wrap");
+  if (wrap) wrap.style.display = "none";
+};
 
 /* ---------- Dynamic SEO Helpers ---------- */
 function setMetaContent(id, value) {
@@ -293,7 +296,7 @@ function updateSeoForArticle(article) {
   }
 }
 
-/* ---------- Per-Article View Count Tracking (Admin Analytics) ---------- */
+/* ---------- View Count Tracking ---------- */
 function trackArticleView(article) {
   const pubId = article.public_id || String(article.id || "");
   if (!pubId) return;
@@ -302,7 +305,7 @@ function trackArticleView(article) {
     if (sessionStorage.getItem(sessionKey)) return;
     sessionStorage.setItem(sessionKey, "1");
   } catch {
-    // Ignore storage restriction
+    // Ignore storage error
   }
   fetch(`${API_BASE_URL}/api/news/${encodeURIComponent(pubId)}/view`, {
     method: "POST",
@@ -316,8 +319,8 @@ function renderHeaderDate() {
   els.footerYear.textContent = String(now.getFullYear());
   if (state.lang === "en") {
     els.currentDateLabel.textContent = now.toLocaleDateString("en-US", {
-      weekday: "long",
-      month: "long",
+      weekday: "short",
+      month: "short",
       day: "numeric",
       year: "numeric",
     });
@@ -327,7 +330,7 @@ function renderHeaderDate() {
       "ဇန်နဝါရီ", "ဖေဖော်ဝါရီ", "မတ်", "ဧပြီ", "မေ", "ဇွန်",
       "ဇူလိုင်", "ဩဂုတ်", "စက်တင်ဘာ", "အောက်တိုဘာ", "နိုဝင်ဘာ", "ဒီဇင်ဘာ",
     ];
-    els.currentDateLabel.textContent = `${days[now.getDay()]}နေ့၊ ${months[now.getMonth()]} ${toMyanmarDigits(now.getDate())} ရက်၊ ${toMyanmarDigits(now.getFullYear())}`;
+    els.currentDateLabel.textContent = `${days[now.getDay()]}နေ့၊ ${months[now.getMonth()]} ${toMyanmarDigits(now.getDate())} ရက်`;
   }
 }
 
@@ -349,7 +352,7 @@ function formatPublishedTime(isoString) {
   });
 }
 
-/* ---------- 30-Minute Live News Facts Banner ---------- */
+/* ---------- 30-Minute Live News Facts ---------- */
 async function fetchLiveFacts() {
   try {
     const res = await fetch(`${API_BASE_URL}/api/facts`, { headers: { Accept: "application/json" } });
@@ -375,18 +378,17 @@ function renderFactsBanner() {
     return;
   }
   els.factsSection.classList.remove("hidden");
-  const current = state.facts[state.factIndex % state.facts.length];
-  const meta = CATEGORY_MAP[current.category] || CATEGORY_MAP.General;
+  const idx = state.factIndex % state.facts.length;
+  const current = state.facts[idx];
 
   els.factsHeading.textContent = t("factsHeading");
-  els.factsCatPill.textContent = catLabel(current.category);
-  els.factsCatPill.className = `ios-badge ${meta.cls} text-[10.5px] hidden sm:inline-flex`;
+  els.factsCounter.textContent = `${idx + 1}/${state.facts.length}`;
 
   els.factsText.style.opacity = "0";
   window.setTimeout(() => {
     els.factsText.textContent = state.lang === "en" ? current.fact_en : current.fact_mm;
     els.factsText.style.opacity = "1";
-  }, 120);
+  }, 110);
 
   els.factsUpdatedLabel.textContent = state.factsUpdatedAt
     ? t("factsUpdated")(formatPublishedTime(state.factsUpdatedAt))
@@ -395,7 +397,7 @@ function renderFactsBanner() {
   els.factsDots.innerHTML = state.facts
     .map(
       (_, i) =>
-        `<button type="button" data-fact-idx="${i}" aria-label="Fact ${i + 1}" class="facts-dot ${i === state.factIndex ? "active" : ""}"></button>`
+        `<button type="button" data-fact-idx="${i}" aria-label="Fact ${i + 1}" class="facts-dot ${i === idx ? "active" : ""}"></button>`
     )
     .join("");
 }
@@ -428,7 +430,8 @@ function applyLanguageUI() {
 
   els.searchDesktop.placeholder = t("searchPlaceholder");
   els.searchMobile.placeholder = t("searchPlaceholder");
-  els.filterBtnLabel.textContent = t("filterBtn");
+  els.filterBtnLabelDesktop.textContent = t("filterBtn");
+  els.filterBtnLabelMobile.textContent = t("filterBtn");
   els.resetFiltersBtn.textContent = t("clearAll");
   els.emptyTitle.textContent = t("emptyTitle");
   els.emptySubtitle.textContent = t("emptySubtitle");
@@ -461,7 +464,7 @@ function applyLanguageUI() {
   renderFeed();
 }
 
-/* ---------- Category Bar & Filter Chips ---------- */
+/* ---------- Category Bar & Active Chips ---------- */
 function renderCategoryBar() {
   const allActive = state.selectedCategories.size === 0;
   let html = `<button type="button" data-cat="All" class="cat-pill ${allActive ? "active" : ""}">${escapeHtml(t("all"))}</button>`;
@@ -482,7 +485,9 @@ function renderActiveFilterChips() {
   if (state.search) chips.push(`"${state.search}"`);
 
   const hasNonDefault = state.sort !== "newest" || Boolean(state.selectedDate) || state.selectedCategories.size > 0;
-  els.filterActiveBadge.classList.toggle("hidden", !hasNonDefault);
+  document.querySelectorAll(".filter-active-dot").forEach((dot) => {
+    dot.classList.toggle("hidden", !hasNonDefault);
+  });
 
   if (chips.length === 0) {
     els.activeFiltersBar.classList.add("hidden");
@@ -548,53 +553,66 @@ function renderSkeletons() {
       () => `
       <div class="ios-card rounded-[20px] overflow-hidden">
         <div class="aspect-video skeleton-pulse"></div>
-        <div class="p-5 space-y-3">
+        <div class="p-4 sm:p-5 space-y-3">
           <div class="h-3 w-20 rounded-full skeleton-pulse"></div>
           <div class="h-5 w-11/12 rounded-lg skeleton-pulse"></div>
           <div class="h-4 w-full rounded-lg skeleton-pulse"></div>
-          <div class="h-4 w-2/3 rounded-lg skeleton-pulse"></div>
         </div>
       </div>`
     )
     .join("");
 }
 
+function buildImageBlock(article, isHero = false) {
+  const proxied = getProxiedImageUrl(article.image_url);
+  if (!proxied) return "";
+  const directEsc = escapeHtml(article.image_url);
+  const wrapClass = isHero
+    ? "article-img-wrap lg:col-span-7 aspect-video lg:aspect-auto lg:min-h-[340px] bg-black/5 dark:bg-white/5 overflow-hidden"
+    : "article-img-wrap aspect-video w-full bg-black/5 dark:bg-white/5 overflow-hidden";
+  const attrs = isHero ? `fetchpriority="high"` : `loading="lazy"`;
+
+  return `
+    <div class="${wrapClass}">
+      <img
+        src="${escapeHtml(proxied)}"
+        data-direct-src="${directEsc}"
+        alt="${escapeHtml(article.title_mm)}"
+        referrerpolicy="no-referrer"
+        ${attrs}
+        onerror="window.__unmImgFallback(this)"
+        class="w-full h-full object-cover"
+      />
+    </div>`;
+}
+
 function buildHeroCard(article) {
   const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
-  const imgSrc = article.image_url ? escapeHtml(article.image_url) : FALLBACK_IMAGE_URI;
+  const imgBlock = buildImageBlock(article, true);
   const timeStr = formatPublishedTime(article.published_at || article.created_at);
   const pubId = article.public_id || "";
 
   return `
     <article
       data-article-id="${article.id}"
-      class="ios-card ios-card-hover rounded-[24px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 cursor-pointer"
+      class="ios-card ios-card-hover rounded-[22px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 cursor-pointer"
     >
-      <div class="lg:col-span-7 aspect-video lg:aspect-auto lg:min-h-[340px] bg-black/5 dark:bg-white/5 overflow-hidden">
-        <img
-          src="${imgSrc}"
-          alt="${escapeHtml(article.title_mm)}"
-          referrerpolicy="no-referrer"
-          fetchpriority="high"
-          onerror="this.onerror=null;this.src='${FALLBACK_IMAGE_URI}';"
-          class="w-full h-full object-cover"
-        />
-      </div>
-      <div class="lg:col-span-5 p-6 sm:p-7 flex flex-col justify-between">
+      ${imgBlock}
+      <div class="${imgBlock ? "lg:col-span-5" : "lg:col-span-12"} p-5 sm:p-7 flex flex-col justify-between">
         <div>
           <div class="flex items-center justify-between gap-2 mb-3">
             <span class="ios-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
             <span class="text-[11.5px] font-medium ios-accent-text">${escapeHtml(t("featuredLabel"))}</span>
           </div>
-          <h2 class="text-[20px] sm:text-[23px] font-bold leading-[1.45] ios-text-primary mb-3">
+          <h2 class="mm-headline text-[19px] sm:text-[22px] ios-text-primary mb-3">
             ${escapeHtml(article.title_mm)}
           </h2>
-          <p class="text-[14px] leading-[1.8] ios-text-secondary line-clamp-3">
+          <p class="mm-summary text-[14px] ios-text-secondary line-clamp-3">
             ${escapeHtml(article.summary_mm)}
           </p>
         </div>
 
-        <div class="mt-6 pt-4 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] ios-text-secondary">
+        <div class="mt-5 pt-3.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] ios-text-secondary">
           <time datetime="${escapeHtml(article.published_at || article.created_at || "")}">${escapeHtml(timeStr)}</time>
           <span class="font-mono opacity-75">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
         </div>
@@ -604,39 +622,29 @@ function buildHeroCard(article) {
 
 function buildGridCard(article) {
   const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
-  const imgSrc = article.image_url ? escapeHtml(article.image_url) : FALLBACK_IMAGE_URI;
+  const imgBlock = buildImageBlock(article, false);
   const timeStr = formatPublishedTime(article.published_at || article.created_at);
   const pubId = article.public_id || "";
 
   return `
     <article
       data-article-id="${article.id}"
-      class="ios-card ios-card-hover rounded-[20px] overflow-hidden flex flex-col cursor-pointer"
+      class="ios-card ios-card-hover rounded-[18px] overflow-hidden flex flex-col cursor-pointer"
     >
-      <div class="aspect-video w-full bg-black/5 dark:bg-white/5 overflow-hidden">
-        <img
-          src="${imgSrc}"
-          alt="${escapeHtml(article.title_mm)}"
-          loading="lazy"
-          referrerpolicy="no-referrer"
-          onerror="this.onerror=null;this.src='${FALLBACK_IMAGE_URI}';"
-          class="w-full h-full object-cover"
-        />
-      </div>
-      <div class="p-5 flex-1 flex flex-col">
+      ${imgBlock}
+      <div class="p-4 sm:p-5 flex-1 flex flex-col">
         <div class="flex items-center justify-between gap-2 mb-2.5">
           <span class="ios-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
           <span class="text-[11px] font-mono ios-text-secondary opacity-70">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
         </div>
-        <h3 class="text-[16.5px] font-bold leading-[1.5] ios-text-primary line-clamp-2 mb-2">
+        <h3 class="mm-headline text-[16px] sm:text-[17px] ios-text-primary mb-2.5">
           ${escapeHtml(article.title_mm)}
         </h3>
-        <p class="text-[13.5px] leading-[1.75] ios-text-secondary line-clamp-3 mb-4 flex-1">
+        <p class="mm-summary text-[13.5px] ios-text-secondary line-clamp-2 mb-4 flex-1">
           ${escapeHtml(article.summary_mm)}
         </p>
         <div class="pt-3 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] ios-text-secondary">
           <time datetime="${escapeHtml(article.published_at || article.created_at || "")}">${escapeHtml(timeStr)}</time>
-          <span class="ios-accent-text font-medium">${escapeHtml(t("readMore"))} →</span>
         </div>
       </div>
     </article>`;
@@ -677,7 +685,7 @@ function renderFeed() {
   }
 }
 
-/* ---------- Article Reader Modal & Deep Linking ---------- */
+/* ---------- Article Reader Modal ---------- */
 function openArticleModal(article, pushHistory = true) {
   state.activeArticle = article;
   const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
@@ -686,12 +694,24 @@ function openArticleModal(article, pushHistory = true) {
   els.modalCategory.className = `ios-badge ${meta.cls}`;
   els.modalPublicId.textContent = article.public_id ? `#${article.public_id}` : "";
 
-  els.modalImage.src = article.image_url || FALLBACK_IMAGE_URI;
-  els.modalImage.alt = article.title_mm || "";
-  els.modalImage.onerror = () => {
-    els.modalImage.onerror = null;
-    els.modalImage.src = FALLBACK_IMAGE_URI;
-  };
+  const proxied = getProxiedImageUrl(article.image_url);
+  if (proxied) {
+    els.modalImageWrap.style.display = "block";
+    els.modalImage.dataset.triedDirect = "";
+    els.modalImage.dataset.directSrc = article.image_url || "";
+    els.modalImage.src = proxied;
+    els.modalImage.alt = article.title_mm || "";
+    els.modalImage.onerror = () => {
+      if (!els.modalImage.dataset.triedDirect && article.image_url) {
+        els.modalImage.dataset.triedDirect = "1";
+        els.modalImage.src = article.image_url;
+      } else {
+        els.modalImageWrap.style.display = "none";
+      }
+    };
+  } else {
+    els.modalImageWrap.style.display = "none";
+  }
 
   els.modalDate.textContent = formatPublishedTime(article.published_at || article.created_at);
   els.modalDate.setAttribute("datetime", article.published_at || article.created_at || "");
@@ -826,13 +846,6 @@ els.langSwitcher.addEventListener("click", (e) => {
   }
 });
 
-els.mobileSearchToggle.addEventListener("click", () => {
-  els.mobileSearchBar.classList.toggle("hidden");
-  if (!els.mobileSearchBar.classList.contains("hidden")) {
-    els.searchMobile.focus();
-  }
-});
-
 let searchDebounce = null;
 function onSearchInput(val) {
   clearTimeout(searchDebounce);
@@ -893,7 +906,8 @@ els.factsSection.addEventListener("mouseenter", () => {
 els.factsSection.addEventListener("mouseleave", startFactsAutoRotate);
 
 // Filter Sheet Events
-els.filterSheetBtn.addEventListener("click", openFilterSheet);
+els.filterSheetBtnDesktop.addEventListener("click", openFilterSheet);
+els.filterSheetBtnMobile.addEventListener("click", openFilterSheet);
 els.filterCloseBtn.addEventListener("click", closeFilterSheet);
 els.filterModal.addEventListener("click", (e) => {
   if (e.target === els.filterModal) closeFilterSheet();

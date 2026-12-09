@@ -1,9 +1,8 @@
 """
-Main Automation Pipeline Orchestrator for Update News Myanmar (v4):
-- Audio/TTS completely removed for fast execution
-- Guarantees high-res images (RSS + og:image + JSON-LD + related-source fallback; skips imageless stories)
-- Spotless Burmese spelling & multi-source synthesis
-- Generates 30-minute Live News Facts tied to latest breaking news & publishes to Worker /api/facts
+Main Automation Pipeline Orchestrator for Update News Myanmar (v5):
+- Actively verifies every article's image URL returns HTTP 200 image/* (>= 4KB) before publishing
+- Guarantees zero imageless or broken-image articles
+- Updates 30-minute crisp, easy-to-read Live News Facts on Home Page
 """
 
 from __future__ import annotations
@@ -18,7 +17,12 @@ from typing import Any
 import requests
 
 from gemini_processor import GeminiNewsProcessor
-from rss_fetcher import fetch_recent_articles, find_related_articles, scrape_article_details
+from rss_fetcher import (
+    fetch_recent_articles,
+    find_related_articles,
+    scrape_article_details,
+    verify_image_loadable,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,8 +35,6 @@ RATE_PACE_SECONDS = 2
 
 
 class WorkerClient:
-    """HTTP client for authenticated internal Cloudflare Worker routes."""
-
     def __init__(self, base_url: str, api_secret: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
@@ -69,6 +71,18 @@ class WorkerClient:
         )
         resp.raise_for_status()
         return resp.json()
+
+
+def _pick_verified_image(candidates: list[str | None]) -> str | None:
+    seen: set[str] = set()
+    for cand in candidates:
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        verified = verify_image_loadable(cand, timeout=5)
+        if verified:
+            return verified
+    return None
 
 
 def run_pipeline() -> int:
@@ -127,18 +141,14 @@ def run_pipeline() -> int:
 
             recent_titles = list(check_data.get("recent_titles") or []) + session_titles
 
-            # Scrape full article text & high-res image from primary source
             scraped_img, full_body_en = scrape_article_details(article["source_url"], timeout=7)
-            # Prefer high-res scraped og:image/JSON-LD over small RSS thumbnails
-            image_url = scraped_img or article.get("image_url")
+            image_candidates: list[str | None] = [scraped_img, article.get("image_url")]
 
-            # Find related articles from other outlets covering the same story
             related = find_related_articles(article, articles, max_related=2)
             enriched_related: list[dict[str, Any]] = []
             for rel in related:
                 rel_img, rel_body = scrape_article_details(rel["source_url"], timeout=6)
-                if not image_url:
-                    image_url = rel_img or rel.get("image_url")
+                image_candidates.extend([rel_img, rel.get("image_url")])
                 enriched_related.append(
                     {
                         "title_en": rel["title_en"],
@@ -148,10 +158,11 @@ def run_pipeline() -> int:
                 )
                 consumed_hashes.add(rel["url_hash"])
 
-            # Ensure every published story has a real, valid image
+            # Actively verify at least one candidate image is 200 OK real photo (>= 4KB)
+            image_url = _pick_verified_image(image_candidates)
             if not image_url:
                 skipped_no_image += 1
-                logger.info("Skipped (no valid image found): %s", title_en)
+                logger.info("Skipped (no verified working photo): %s", title_en)
                 continue
 
             logger.info("Synthesizing (%d source(s)): %s", 1 + len(enriched_related), title_en)
@@ -225,7 +236,6 @@ def run_pipeline() -> int:
             logger.exception("Error processing article '%s': %s", title_en, exc)
             continue
 
-    # Generate 30-minute Live News Facts tied to the latest breaking stories
     try:
         fact_sources = latest_for_facts or [
             {"category": "World", "title": a["title_en"], "summary": a.get("excerpt_en", "")[:300]}

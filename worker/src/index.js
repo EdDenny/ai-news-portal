@@ -1,14 +1,9 @@
 /**
- * Update News Myanmar — Cloudflare Worker Backend & Telegram Admin Bot (v4)
- * Features:
- * - Audio system completely removed for fast, clean publishing
- * - Toggleable Auto-Approve mode (/auto_on, /auto_off) stored in D1 settings
- * - Per-article View Count tracking (POST /api/news/:public_id/view) + Admin /views & /stats
- * - 30-minute Live News Facts API (POST /api/facts, GET /api/facts)
- * - Dynamic SEO endpoints: GET /sitemap.xml & GET /rss.xml
- * - 7-digit unique public_id, 8 categories, multi-category + Myanmar-date + sort filtering
- * - Public API hides all source_url, source_name, title_en, and private view_count
- * - Telegram Admin Commands: /auto_on, /auto_off, /views, /stats, /delete, /delete_date, /delete_before, /delete_range, /delete_all confirm, /help
+ * Update News Myanmar — Cloudflare Worker Backend & Telegram Admin Bot (v5)
+ * Adds:
+ * - GET /api/img?url=... : Edge-cached Image Proxy (fixes CDN hotlink / mobile ISP / VPN image blocks)
+ * Plus all v4 features: Auto-Approve (/auto_on, /auto_off), Per-Article View Counts (/views, /stats),
+ * 30-min Live News Facts (/api/facts), SEO (/sitemap.xml, /rss.xml), 7-digit IDs, Admin Deletion.
  */
 
 const VALID_CATEGORIES = new Set([
@@ -93,6 +88,69 @@ async function verifyApiSecret(request, env) {
   return timingSafeEqual(provided, env.API_SECRET);
 }
 
+/* ---------- Edge-Cached Image Proxy (Bypasses Hotlink / VPN / Mobile CDN Blocks) ---------- */
+function isSafeExternalImageUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      /^(\d{1,3}\.){3}\d{1,3}$/.test(host) ||
+      host.includes(":")
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function handleImageProxy(request) {
+  const url = new URL(request.url);
+  const target = (url.searchParams.get("url") || "").trim();
+  if (!target || !isSafeExternalImageUrl(target)) {
+    return new Response("Invalid image URL", { status: 400, headers: CORS_HEADERS });
+  }
+
+  try {
+    const upstream = await fetch(target, {
+      method: "GET",
+      redirect: "follow",
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      },
+      cf: { cacheTtl: 86400, cacheEverything: true },
+    });
+
+    if (!upstream.ok) {
+      return new Response("Image unavailable", { status: 404, headers: CORS_HEADERS });
+    }
+
+    const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.startsWith("image/") && !contentType.includes("octet-stream")) {
+      return new Response("Not an image", { status: 415, headers: CORS_HEADERS });
+    }
+
+    return new Response(upstream.body, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType.startsWith("image/") ? contentType : "image/jpeg",
+        "Cache-Control": "public, max-age=86400, s-maxage=86400",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  } catch {
+    return new Response("Image fetch failed", { status: 502, headers: CORS_HEADERS });
+  }
+}
+
+/* ---------- Settings Helpers ---------- */
 async function getSetting(env, key, defaultValue = "") {
   try {
     const row = await env.DB.prepare("SELECT value FROM settings WHERE key = ? LIMIT 1")
@@ -513,7 +571,7 @@ async function handleAdminTelegramCommand(message, env) {
         return;
       }
       const row = await env.DB.prepare(
-        "SELECT public_id, category, title_mm, view_count, status, published_at FROM articles WHERE public_id = ? LIMIT 1"
+        "SELECT public_id, category, title_mm, view_count, status FROM articles WHERE public_id = ? LIMIT 1"
       )
         .bind(targetId)
         .first();
@@ -535,7 +593,7 @@ async function handleAdminTelegramCommand(message, env) {
     }
 
     const topRows = await env.DB.prepare(
-      `SELECT public_id, title_mm, view_count, category
+      `SELECT public_id, title_mm, view_count
        FROM articles
        WHERE status = 'approved'
        ORDER BY view_count DESC, published_at DESC
@@ -679,7 +737,6 @@ async function handleTelegramWebhook(request, env) {
   const messageId = callbackQuery.message?.message_id;
   const dataStr = String(callbackQuery.data || "");
 
-  // Handle quick delete button on Auto-Published notifications
   const delPubMatch = dataStr.match(/^delete_pub:(\d{7})$/);
   if (delPubMatch) {
     const pubId = delPubMatch[1];
@@ -898,7 +955,7 @@ async function handleGetSingleArticle(identifier, env) {
 
 async function handleSitemapXml(request, env) {
   const url = new URL(request.url);
-  const siteBase = (url.searchParams.get("site") || env.SITE_PUBLIC_URL || "https://ai-news-portal.pages.dev")
+  const siteBase = (url.searchParams.get("site") || env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org")
     .trim()
     .replace(/\/+$/, "");
 
@@ -927,7 +984,7 @@ async function handleSitemapXml(request, env) {
 
 async function handleRssXml(request, env) {
   const url = new URL(request.url);
-  const siteBase = (url.searchParams.get("site") || env.SITE_PUBLIC_URL || "https://ai-news-portal.pages.dev")
+  const siteBase = (url.searchParams.get("site") || env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org")
     .trim()
     .replace(/\/+$/, "");
 
@@ -1021,7 +1078,10 @@ export default {
 
     try {
       if (request.method === "GET" && pathname === "/health") {
-        return jsonResponse({ status: "ok", version: "v4", timestamp: new Date().toISOString() });
+        return jsonResponse({ status: "ok", version: "v5", timestamp: new Date().toISOString() });
+      }
+      if (request.method === "GET" && pathname === "/api/img") {
+        return await handleImageProxy(request);
       }
       if (request.method === "POST" && pathname === "/api/check-url") {
         return await handleCheckUrl(request, env);
