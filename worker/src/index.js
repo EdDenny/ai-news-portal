@@ -15,6 +15,7 @@ const MAX_JSON_BODY_BYTES = 262144; // 256 KB strict cap
 const ALLOWED_ORIGINS = new Set([
   "https://aiupdatenews.org",
   "https://www.aiupdatenews.org",
+  "https://mm.aiupdatenews.org",
 ]);
 
 // Lightweight per-isolate rate limiter (resets automatically per window)
@@ -53,7 +54,7 @@ function getCorsHeaders(request) {
   const isTrusted = isTrustedOrigin(origin);
   const isReadOnly = request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS";
 
-  let allowOrigin = "https://www.aiupdatenews.org";
+  let allowOrigin = "https://mm.aiupdatenews.org";
   if (isTrusted) {
     allowOrigin = origin;
   } else if (isReadOnly) {
@@ -559,7 +560,7 @@ async function handleSaveFacts(request, env) {
         : "General",
     }))
     .filter((f) => f.fact_mm.length >= 10 && f.fact_en.length >= 10)
-    .slice(0, 6);
+    .slice(0, 12);
 
   if (!validFacts.length) {
     return jsonResponse(request, { error: "No valid facts provided" }, 400);
@@ -581,7 +582,7 @@ async function handleSaveFacts(request, env) {
 
 async function handleGetFacts(request, env) {
   const rows = await env.DB.prepare(
-    "SELECT id, fact_mm, fact_en, category, created_at FROM news_facts ORDER BY id ASC LIMIT 6"
+    "SELECT id, fact_mm, fact_en, category, created_at FROM news_facts ORDER BY id ASC LIMIT 12"
   ).all();
 
   const facts = rows.results || [];
@@ -1151,13 +1152,38 @@ async function handleGetSingleArticle(identifier, request, env) {
     .first();
 
   if (!article) return jsonResponse(request, { error: "Not Found" }, 404);
-  return jsonResponse(request, sanitizePublicArticleRow(article));
+
+  const relRes = await env.DB.prepare(
+    `SELECT id, public_id, category, title_mm, summary_mm, image_url, published_at, created_at
+     FROM articles
+     WHERE status = 'approved' AND category = ? AND id != ?
+     ORDER BY COALESCE(published_at, created_at) DESC
+     LIMIT 4`
+  )
+    .bind(article.category, article.id)
+    .all();
+
+  const related = (relRes.results || []).map((r) => ({
+    id: r.id,
+    public_id: r.public_id,
+    category: r.category,
+    title_mm: r.title_mm,
+    summary_mm: r.summary_mm,
+    has_image: Boolean(r.image_url && String(r.image_url).trim()),
+    published_at: r.published_at,
+    created_at: r.created_at,
+  }));
+
+  return jsonResponse(request, {
+    ...sanitizePublicArticleRow(article),
+    related,
+  });
 }
 
 async function handleSitemapXml(request, env) {
   const reqUrl = new URL(request.url);
   const requestedOrigin = (reqUrl.searchParams.get("origin") || "").trim().replace(/\/+$/, "");
-  const fallbackBase = (env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org").trim().replace(/\/+$/, "");
+  const fallbackBase = (env.SITE_PUBLIC_URL || "https://mm.aiupdatenews.org").trim().replace(/\/+$/, "");
   const siteBase = isTrustedOrigin(requestedOrigin) ? requestedOrigin : fallbackBase;
 
   const rows = await env.DB.prepare(
@@ -1180,6 +1206,15 @@ async function handleSitemapXml(request, env) {
     <priority>1.0</priority>
   </url>`,
   ];
+
+  for (const staticPath of ["/about", "/contact", "/editorial-policy"]) {
+    urls.push(`  <url>
+    <loc>${escapeXml(`${siteBase}${staticPath}`)}</loc>
+    <lastmod>${escapeXml(nowIso)}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>`);
+  }
 
   for (const cat of VALID_CATEGORIES) {
     urls.push(`  <url>

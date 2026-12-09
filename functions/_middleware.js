@@ -165,7 +165,14 @@ export async function onRequest(context) {
   )
     .split(/\n+/)
     .map((p) => `<p>${p}</p>`)
-    .join("")}</div></article></noscript>`;
+    .join("")}</div>${
+    Array.isArray(article.related) && article.related.length
+      ? `<nav aria-label="Related"><h2>ဆက်စပ်သတင်းများ</h2><ul>${article.related
+          .filter((r) => r && r.public_id && r.title_mm)
+          .map((r) => `<li><a href="${escapeHtml(`${url.origin}/article/${r.public_id}`)}">${escapeHtml(r.title_mm)}</a></li>`)
+          .join("")}</ul></nav>`
+      : ""
+  }</article></noscript>`;
 
   return new HTMLRewriter()
     .on("title", {

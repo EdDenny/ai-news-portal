@@ -59,7 +59,8 @@ const I18N = {
     clearAll: "အားလုံးပြန်ဖျက်ရန်",
     shareLink: "လင့်ခ်ကူးရန်",
     copiedLink: "ကူးပြီးပါပြီ",
-    factsHeading: "သတင်းဗဟုသုတတို",
+    factsHeading: "သိထားသင့်သော ဗဟုသုတ",
+    relatedHeading: "ဆက်စပ်သတင်းများ",
     factsUpdated: (timeStr) => `${timeStr}`,
     emptyTitle: "သတင်းများ မတွေ့ရှိသေးပါ",
     emptySubtitle: "အခြားကဏ္ဍ သို့မဟုတ် ရက်စွဲကို ပြောင်းလဲကြည့်ပါ။",
@@ -154,6 +155,7 @@ const els = {
   statusBanner: document.getElementById("status-banner"),
   factsSection: document.getElementById("facts-section"),
   factsHeading: document.getElementById("facts-heading"),
+  factsCategory: document.getElementById("facts-category"),
   factsCounter: document.getElementById("facts-counter"),
   factsText: document.getElementById("facts-text"),
   factsDots: document.getElementById("facts-dots"),
@@ -194,6 +196,9 @@ const els = {
   modalDate: document.getElementById("modal-date"),
   modalTitle: document.getElementById("modal-title"),
   modalContent: document.getElementById("modal-content"),
+  modalRelatedSection: document.getElementById("modal-related-section"),
+  modalRelatedHeading: document.getElementById("modal-related-heading"),
+  modalRelatedList: document.getElementById("modal-related-list"),
 };
 
 function t(key) {
@@ -739,6 +744,60 @@ function renderFeed() {
   }
 }
 
+
+function renderRelatedArticles(relatedList) {
+  if (!els.modalRelatedSection || !els.modalRelatedList) return;
+  if (!Array.isArray(relatedList) || !relatedList.length) {
+    els.modalRelatedSection.classList.add("hidden");
+    els.modalRelatedList.innerHTML = "";
+    return;
+  }
+  els.modalRelatedHeading.textContent = t("relatedHeading") || "ဆက်စပ်သတင်းများ";
+  els.modalRelatedList.innerHTML = relatedList
+    .slice(0, 4)
+    .map((rel) => {
+      const rMeta = CATEGORY_MAP[rel.category] || CATEGORY_MAP.General;
+      const rPath = getArticlePath(rel);
+      const rTime = formatPublishedTime(rel.published_at || rel.created_at);
+      return `
+        <a
+          href="${escapeHtml(rPath)}"
+          data-related-pubid="${escapeHtml(rel.public_id || String(rel.id || ""))}"
+          class="block rounded-2xl p-3.5 border border-black/8 dark:border-white/10 hover:border-blue-500/40 transition-colors bg-black/[0.015] dark:bg-white/[0.02]"
+        >
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="unm-badge ${rMeta.cls} text-[10px]">${escapeHtml(catLabel(rel.category))}</span>
+            <span class="text-[11px] unm-text-secondary">${escapeHtml(rTime)}</span>
+          </div>
+          <p class="text-[13.5px] font-semibold leading-[1.65] unm-text-primary line-clamp-2">${escapeHtml(rel.title_mm)}</p>
+        </a>`;
+    })
+    .join("");
+  els.modalRelatedSection.classList.remove("hidden");
+}
+
+async function loadRelatedForArticle(article) {
+  if (Array.isArray(article.related) && article.related.length) {
+    renderRelatedArticles(article.related);
+    return;
+  }
+  const pubId = article.public_id || String(article.id || "");
+  if (!pubId) {
+    renderRelatedArticles([]);
+    return;
+  }
+  try {
+    const res = await apiFetch(`/api/news/${encodeURIComponent(pubId)}`);
+    if (!res.ok) return;
+    const full = await res.json();
+    if (state.activeArticle && String(state.activeArticle.public_id || state.activeArticle.id) === String(pubId)) {
+      renderRelatedArticles(full.related || []);
+    }
+  } catch {
+    renderRelatedArticles([]);
+  }
+}
+
 function openArticleModal(article, pushHistory = true) {
   state.activeArticle = article;
   const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
@@ -777,6 +836,8 @@ function openArticleModal(article, pushHistory = true) {
 
   updateSeoForArticle(article);
   trackArticleView(article);
+  renderRelatedArticles(article.related || []);
+  loadRelatedForArticle(article);
 
   if (pushHistory && article.public_id) {
     const nextPath = getArticlePath(article);
@@ -1078,3 +1139,28 @@ fetchLiveFacts();
 fetchNews().then(() => {
   openArticleFromUrlIfPresent();
 });
+
+
+if (els.modalRelatedList) {
+  els.modalRelatedList.addEventListener("click", async (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const link = e.target.closest("a[data-related-pubid]");
+    if (!link) return;
+    e.preventDefault();
+    const pubId = link.dataset.relatedPubid;
+    const local = state.articles.find((a) => String(a.public_id) === pubId || String(a.id) === pubId);
+    if (local) {
+      openArticleModal(local, true);
+      return;
+    }
+    try {
+      const res = await apiFetch(`/api/news/${encodeURIComponent(pubId)}`);
+      if (res.ok) {
+        const full = await res.json();
+        if (full && full.title_mm) openArticleModal(full, true);
+      }
+    } catch {
+      // Ignore error
+    }
+  });
+}

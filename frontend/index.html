@@ -15,11 +15,11 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)" />
-  <link id="canonical-link" rel="canonical" href="https://www.aiupdatenews.org/" />
+  <link id="canonical-link" rel="canonical" href="https://mm.aiupdatenews.org/" />
 
   <meta property="og:site_name" content="Update News Myanmar" />
   <meta property="og:type" content="website" />
-  <meta id="og-url" property="og:url" content="https://www.aiupdatenews.org/" />
+  <meta id="og-url" property="og:url" content="https://mm.aiupdatenews.org/" />
   <meta property="og:locale" content="my_MM" />
   <meta property="og:locale:alternate" content="en_US" />
   <meta id="og-title" property="og:title" content="Update News Myanmar — နေ့စဉ် နောက်ဆုံးရသတင်းများ" />
@@ -190,10 +190,11 @@
     <section id="facts-section" aria-label="News Facts" class="hidden mb-5 sm:mb-7">
       <div class="unm-facts-card rounded-[18px] px-4 py-3.5 sm:px-5 sm:py-4">
         <div class="flex items-center justify-between gap-2 mb-2">
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="flex items-center gap-2 min-w-0 flex-wrap">
             <span class="facts-live-dot shrink-0"></span>
-            <span id="facts-heading" class="text-[12px] font-semibold tracking-wide unm-accent-text truncate"></span>
-            <span id="facts-counter" class="text-[11px] font-mono unm-text-secondary"></span>
+            <span id="facts-heading" class="text-[12.5px] font-semibold tracking-wide unm-accent-text"></span>
+            <span id="facts-category" class="unm-badge text-[10.5px]"></span>
+            <span id="facts-counter" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 unm-text-secondary"></span>
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button id="facts-prev-btn" type="button" aria-label="Previous fact" class="unm-ctrl-btn w-7 h-7 rounded-full flex items-center justify-center">
@@ -237,10 +238,15 @@
     </nav>
   </main>
 
-  <footer class="unm-footer py-6 mt-10">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] unm-text-secondary">
+  <footer class="unm-footer py-7 mt-10">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[12.5px] unm-text-secondary">
       <p>© <span id="footer-year"></span> Update News Myanmar</p>
-      <p id="footer-tagline"></p>
+      <nav aria-label="Footer" class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5">
+        <a href="/about" class="hover:underline">ကျွန်ုပ်တို့အကြောင်း</a>
+        <a href="/editorial-policy" class="hover:underline">သတင်းမူဝါဒ</a>
+        <a href="/contact" class="hover:underline">ဆက်သွယ်ရန်</a>
+      </nav>
+      <p id="footer-tagline" class="hidden sm:block"></p>
     </div>
   </footer>
 
@@ -325,6 +331,10 @@
           <time id="modal-date" class="block text-[12.5px] unm-text-secondary mb-2.5"></time>
           <h2 id="modal-title" class="text-[20px] sm:text-[24px] font-semibold leading-[1.68] unm-text-primary mb-5"></h2>
           <div id="modal-content" class="space-y-4 text-[15.5px] leading-[1.95] unm-text-body"></div>
+          <section id="modal-related-section" class="hidden mt-8 pt-6 border-t border-black/10 dark:border-white/10">
+            <h3 id="modal-related-heading" class="text-[15px] font-bold unm-text-primary mb-3.5"></h3>
+            <div id="modal-related-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+          </section>
         </div>
       </article>
     </div>
