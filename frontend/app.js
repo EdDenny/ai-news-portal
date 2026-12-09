@@ -1,12 +1,4 @@
-/**
- * Update News Myanmar — Clean Responsive Apple News App (v5)
- * - Routes article photos through Cloudflare Worker /api/img proxy (with direct fallback)
- *   so hotlink/CDN/VPN blocked images load reliably on every device
- * - Full, untruncated Burmese headlines with comfortable vertical spacing
- * - Zero header truncation on mobile screens
- * - Ultra-clean, readable 30-Minute Live News Facts card
- * - Full Dynamic SEO + Per-Article View Count Tracking
- */
+"use strict";
 
 const API_BASE_URL = "https://ai-news-portal-api.www-goodguys.workers.dev";
 const DEFAULT_SITE_TITLE = "Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများ";
@@ -139,7 +131,6 @@ const els = {
   activeFilterChips: document.getElementById("active-filter-chips"),
   resetFiltersBtn: document.getElementById("reset-filters-btn"),
   statusBanner: document.getElementById("status-banner"),
-  // Live Facts
   factsSection: document.getElementById("facts-section"),
   factsHeading: document.getElementById("facts-heading"),
   factsCounter: document.getElementById("facts-counter"),
@@ -148,7 +139,6 @@ const els = {
   factsUpdatedLabel: document.getElementById("facts-updated-label"),
   factsPrevBtn: document.getElementById("facts-prev-btn"),
   factsNextBtn: document.getElementById("facts-next-btn"),
-  // Feed
   heroSlot: document.getElementById("hero-slot"),
   newsGrid: document.getElementById("news-grid"),
   emptyState: document.getElementById("empty-state"),
@@ -158,7 +148,6 @@ const els = {
   prevPageBtn: document.getElementById("prev-page-btn"),
   nextPageBtn: document.getElementById("next-page-btn"),
   pageIndicator: document.getElementById("page-indicator"),
-  // Filter Sheet
   filterModal: document.getElementById("filter-modal"),
   filterSheetTitle: document.getElementById("filter-sheet-title"),
   filterCloseBtn: document.getElementById("filter-close-btn"),
@@ -172,7 +161,6 @@ const els = {
   sheetCategories: document.getElementById("sheet-categories"),
   sheetResetBtn: document.getElementById("sheet-reset-btn"),
   sheetApplyBtn: document.getElementById("sheet-apply-btn"),
-  // Reader Modal
   modal: document.getElementById("article-modal"),
   modalCloseBtn: document.getElementById("modal-close-btn"),
   modalShareBtn: document.getElementById("modal-share-btn"),
@@ -218,27 +206,16 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-/* ---------- Proxied Image Helper (Fixes Hotlink/CDN/VPN Blocks) ---------- */
-function getProxiedImageUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") return "";
-  const trimmed = rawUrl.trim();
-  if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return "";
-  return `${API_BASE_URL}/api/img?url=${encodeURIComponent(trimmed)}`;
+function getArticleMediaUrl(article) {
+  if (!article || !article.has_image || !article.public_id) return "";
+  return `${API_BASE_URL}/api/media/${encodeURIComponent(article.public_id)}`;
 }
 
-// Global image error handler: try direct URL once, then hide empty container cleanly
-window.__unmImgFallback = function (imgEl) {
-  const direct = imgEl.dataset.directSrc || "";
-  if (!imgEl.dataset.triedDirect && direct) {
-    imgEl.dataset.triedDirect = "1";
-    imgEl.src = direct;
-    return;
-  }
+window.__unmHideBrokenMedia = function (imgEl) {
   const wrap = imgEl.closest(".article-img-wrap");
   if (wrap) wrap.style.display = "none";
 };
 
-/* ---------- Dynamic SEO Helpers ---------- */
 function setMetaContent(id, value) {
   const node = document.getElementById(id);
   if (node) node.setAttribute("content", value || "");
@@ -264,6 +241,7 @@ function updateSeoForArticle(article) {
   const pageTitle = `${article.title_mm} | Update News Myanmar`;
   const desc = (article.summary_mm || "").slice(0, 160);
   const shareUrl = `${window.location.origin}${window.location.pathname}?article=${encodeURIComponent(article.public_id || article.id)}`;
+  const mediaUrl = getArticleMediaUrl(article);
 
   document.title = pageTitle;
   const metaDesc = document.querySelector('meta[name="description"]');
@@ -273,10 +251,10 @@ function updateSeoForArticle(article) {
 
   setMetaContent("og-title", pageTitle);
   setMetaContent("og-description", desc);
-  setMetaContent("og-image", article.image_url || "");
+  setMetaContent("og-image", mediaUrl);
   setMetaContent("tw-title", pageTitle);
   setMetaContent("tw-description", desc);
-  setMetaContent("tw-image", article.image_url || "");
+  setMetaContent("tw-image", mediaUrl);
 
   const ld = document.getElementById("article-jsonld");
   if (ld) {
@@ -285,7 +263,7 @@ function updateSeoForArticle(article) {
       "@type": "NewsArticle",
       headline: article.title_mm,
       description: desc,
-      image: article.image_url ? [article.image_url] : undefined,
+      image: mediaUrl ? [mediaUrl] : undefined,
       datePublished: article.published_at || article.created_at,
       dateModified: article.published_at || article.created_at,
       inLanguage: "my",
@@ -296,7 +274,6 @@ function updateSeoForArticle(article) {
   }
 }
 
-/* ---------- View Count Tracking ---------- */
 function trackArticleView(article) {
   const pubId = article.public_id || String(article.id || "");
   if (!pubId) return;
@@ -313,7 +290,6 @@ function trackArticleView(article) {
   }).catch(() => {});
 }
 
-/* ---------- Dates & Formatting ---------- */
 function renderHeaderDate() {
   const now = new Date();
   els.footerYear.textContent = String(now.getFullYear());
@@ -352,7 +328,6 @@ function formatPublishedTime(isoString) {
   });
 }
 
-/* ---------- 30-Minute Live News Facts ---------- */
 async function fetchLiveFacts() {
   try {
     const res = await fetch(`${API_BASE_URL}/api/facts`, { headers: { Accept: "application/json" } });
@@ -411,7 +386,6 @@ function startFactsAutoRotate() {
   }, 9000);
 }
 
-/* ---------- Theme & Language ---------- */
 function syncThemeIcons() {
   const isDark = document.documentElement.classList.contains("dark");
   els.iconSun.classList.toggle("hidden", !isDark);
@@ -454,7 +428,7 @@ function applyLanguageUI() {
   els.datePresets.querySelector('[data-date-preset="today"]').textContent = t("dateToday");
   els.datePresets.querySelector('[data-date-preset="yesterday"]').textContent = t("dateYesterday");
 
-  els.langSwitcher.querySelectorAll(".ios-lang-btn").forEach((btn) => {
+  els.langSwitcher.querySelectorAll(".unm-lang-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.lang === state.lang);
   });
 
@@ -464,7 +438,6 @@ function applyLanguageUI() {
   renderFeed();
 }
 
-/* ---------- Category Bar & Active Chips ---------- */
 function renderCategoryBar() {
   const allActive = state.selectedCategories.size === 0;
   let html = `<button type="button" data-cat="All" class="cat-pill ${allActive ? "active" : ""}">${escapeHtml(t("all"))}</button>`;
@@ -498,7 +471,6 @@ function renderActiveFilterChips() {
   els.activeFiltersBar.classList.remove("hidden");
 }
 
-/* ---------- Filter Sheet ---------- */
 function openFilterSheet() {
   draftFilter.categories = new Set(state.selectedCategories);
   draftFilter.date = state.selectedDate;
@@ -517,14 +489,14 @@ function closeFilterSheet() {
 }
 
 function syncFilterSheetUI() {
-  els.sortSegmented.querySelectorAll(".ios-seg-option").forEach((btn) => {
+  els.sortSegmented.querySelectorAll(".unm-seg-option").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.sort === draftFilter.sort);
   });
 
   const today = getMyanmarDateString(0);
   const yesterday = getMyanmarDateString(-1);
   els.datePicker.value = draftFilter.date;
-  els.datePresets.querySelectorAll(".ios-preset-btn").forEach((btn) => {
+  els.datePresets.querySelectorAll(".unm-preset-btn").forEach((btn) => {
     const preset = btn.dataset.datePreset;
     const isMatch =
       (preset === "all" && !draftFilter.date) ||
@@ -542,7 +514,6 @@ function syncFilterSheetUI() {
   els.sheetCategories.innerHTML = html;
 }
 
-/* ---------- Skeleton & Feed Rendering ---------- */
 function renderSkeletons() {
   els.heroSlot.classList.add("hidden");
   els.emptyState.classList.add("hidden");
@@ -551,7 +522,7 @@ function renderSkeletons() {
   els.newsGrid.innerHTML = Array.from({ length: 6 })
     .map(
       () => `
-      <div class="ios-card rounded-[20px] overflow-hidden">
+      <div class="unm-card rounded-[20px] overflow-hidden">
         <div class="aspect-video skeleton-pulse"></div>
         <div class="p-4 sm:p-5 space-y-3">
           <div class="h-3 w-20 rounded-full skeleton-pulse"></div>
@@ -564,9 +535,8 @@ function renderSkeletons() {
 }
 
 function buildImageBlock(article, isHero = false) {
-  const proxied = getProxiedImageUrl(article.image_url);
-  if (!proxied) return "";
-  const directEsc = escapeHtml(article.image_url);
+  const mediaUrl = getArticleMediaUrl(article);
+  if (!mediaUrl) return "";
   const wrapClass = isHero
     ? "article-img-wrap lg:col-span-7 aspect-video lg:aspect-auto lg:min-h-[340px] bg-black/5 dark:bg-white/5 overflow-hidden"
     : "article-img-wrap aspect-video w-full bg-black/5 dark:bg-white/5 overflow-hidden";
@@ -575,12 +545,11 @@ function buildImageBlock(article, isHero = false) {
   return `
     <div class="${wrapClass}">
       <img
-        src="${escapeHtml(proxied)}"
-        data-direct-src="${directEsc}"
+        src="${escapeHtml(mediaUrl)}"
         alt="${escapeHtml(article.title_mm)}"
         referrerpolicy="no-referrer"
         ${attrs}
-        onerror="window.__unmImgFallback(this)"
+        onerror="window.__unmHideBrokenMedia(this)"
         class="w-full h-full object-cover"
       />
     </div>`;
@@ -595,24 +564,24 @@ function buildHeroCard(article) {
   return `
     <article
       data-article-id="${article.id}"
-      class="ios-card ios-card-hover rounded-[22px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 cursor-pointer"
+      class="unm-card unm-card-hover rounded-[22px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 cursor-pointer"
     >
       ${imgBlock}
       <div class="${imgBlock ? "lg:col-span-5" : "lg:col-span-12"} p-5 sm:p-7 flex flex-col justify-between">
         <div>
           <div class="flex items-center justify-between gap-2 mb-3">
-            <span class="ios-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
-            <span class="text-[11.5px] font-medium ios-accent-text">${escapeHtml(t("featuredLabel"))}</span>
+            <span class="unm-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
+            <span class="text-[11.5px] font-medium unm-accent-text">${escapeHtml(t("featuredLabel"))}</span>
           </div>
-          <h2 class="mm-headline text-[19px] sm:text-[22px] ios-text-primary mb-3">
+          <h2 class="mm-headline text-[19px] sm:text-[22px] unm-text-primary mb-3">
             ${escapeHtml(article.title_mm)}
           </h2>
-          <p class="mm-summary text-[14px] ios-text-secondary line-clamp-3">
+          <p class="mm-summary text-[14px] unm-text-secondary line-clamp-3">
             ${escapeHtml(article.summary_mm)}
           </p>
         </div>
 
-        <div class="mt-5 pt-3.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] ios-text-secondary">
+        <div class="mt-5 pt-3.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] unm-text-secondary">
           <time datetime="${escapeHtml(article.published_at || article.created_at || "")}">${escapeHtml(timeStr)}</time>
           <span class="font-mono opacity-75">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
         </div>
@@ -629,21 +598,21 @@ function buildGridCard(article) {
   return `
     <article
       data-article-id="${article.id}"
-      class="ios-card ios-card-hover rounded-[18px] overflow-hidden flex flex-col cursor-pointer"
+      class="unm-card unm-card-hover rounded-[18px] overflow-hidden flex flex-col cursor-pointer"
     >
       ${imgBlock}
       <div class="p-4 sm:p-5 flex-1 flex flex-col">
         <div class="flex items-center justify-between gap-2 mb-2.5">
-          <span class="ios-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
-          <span class="text-[11px] font-mono ios-text-secondary opacity-70">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
+          <span class="unm-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
+          <span class="text-[11px] font-mono unm-text-secondary opacity-70">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
         </div>
-        <h3 class="mm-headline text-[16px] sm:text-[17px] ios-text-primary mb-2.5">
+        <h3 class="mm-headline text-[16px] sm:text-[17px] unm-text-primary mb-2.5">
           ${escapeHtml(article.title_mm)}
         </h3>
-        <p class="mm-summary text-[13.5px] ios-text-secondary line-clamp-2 mb-4 flex-1">
+        <p class="mm-summary text-[13.5px] unm-text-secondary line-clamp-2 mb-4 flex-1">
           ${escapeHtml(article.summary_mm)}
         </p>
-        <div class="pt-3 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] ios-text-secondary">
+        <div class="pt-3 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] unm-text-secondary">
           <time datetime="${escapeHtml(article.published_at || article.created_at || "")}">${escapeHtml(timeStr)}</time>
         </div>
       </div>
@@ -685,29 +654,21 @@ function renderFeed() {
   }
 }
 
-/* ---------- Article Reader Modal ---------- */
 function openArticleModal(article, pushHistory = true) {
   state.activeArticle = article;
   const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
 
   els.modalCategory.textContent = catLabel(article.category);
-  els.modalCategory.className = `ios-badge ${meta.cls}`;
+  els.modalCategory.className = `unm-badge ${meta.cls}`;
   els.modalPublicId.textContent = article.public_id ? `#${article.public_id}` : "";
 
-  const proxied = getProxiedImageUrl(article.image_url);
-  if (proxied) {
+  const mediaUrl = getArticleMediaUrl(article);
+  if (mediaUrl) {
     els.modalImageWrap.style.display = "block";
-    els.modalImage.dataset.triedDirect = "";
-    els.modalImage.dataset.directSrc = article.image_url || "";
-    els.modalImage.src = proxied;
+    els.modalImage.src = mediaUrl;
     els.modalImage.alt = article.title_mm || "";
     els.modalImage.onerror = () => {
-      if (!els.modalImage.dataset.triedDirect && article.image_url) {
-        els.modalImage.dataset.triedDirect = "1";
-        els.modalImage.src = article.image_url;
-      } else {
-        els.modalImageWrap.style.display = "none";
-      }
+      els.modalImageWrap.style.display = "none";
     };
   } else {
     els.modalImageWrap.style.display = "none";
@@ -780,7 +741,6 @@ async function openArticleFromUrlIfPresent() {
   }
 }
 
-/* ---------- Fetch News ---------- */
 async function fetchNews() {
   state.isLoading = true;
   els.statusBanner.classList.add("hidden");
@@ -802,14 +762,13 @@ async function fetchNews() {
     const response = await fetch(`${API_BASE_URL}/api/news?${params.toString()}`, {
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new Error("Request failed");
     const data = await response.json();
 
     state.articles = Array.isArray(data.articles) ? data.articles : [];
     state.total = Number(data.total || 0);
     state.totalPages = Math.max(1, Number(data.totalPages || 1));
-  } catch (err) {
-    console.error("Failed to fetch news:", err);
+  } catch {
     state.articles = [];
     els.statusBanner.textContent = t("errorLoad");
     els.statusBanner.classList.remove("hidden");
@@ -832,11 +791,10 @@ function resetAllFilters() {
   fetchNews();
 }
 
-/* ---------- Event Listeners ---------- */
 els.themeToggleBtn.addEventListener("click", toggleTheme);
 
 els.langSwitcher.addEventListener("click", (e) => {
-  const btn = e.target.closest(".ios-lang-btn");
+  const btn = e.target.closest(".unm-lang-btn");
   if (!btn) return;
   const nextLang = btn.dataset.lang;
   if (nextLang && nextLang !== state.lang) {
@@ -850,7 +808,7 @@ let searchDebounce = null;
 function onSearchInput(val) {
   clearTimeout(searchDebounce);
   searchDebounce = setTimeout(() => {
-    state.search = val.trim();
+    state.search = val.trim().slice(0, 80);
     els.searchDesktop.value = val;
     els.searchMobile.value = val;
     state.page = 1;
@@ -880,7 +838,6 @@ els.categoryBar.addEventListener("click", (e) => {
 
 els.resetFiltersBtn.addEventListener("click", resetAllFilters);
 
-// Live Facts Controls
 els.factsPrevBtn.addEventListener("click", () => {
   if (!state.facts.length) return;
   state.factIndex = (state.factIndex - 1 + state.facts.length) % state.facts.length;
@@ -905,7 +862,6 @@ els.factsSection.addEventListener("mouseenter", () => {
 });
 els.factsSection.addEventListener("mouseleave", startFactsAutoRotate);
 
-// Filter Sheet Events
 els.filterSheetBtnDesktop.addEventListener("click", openFilterSheet);
 els.filterSheetBtnMobile.addEventListener("click", openFilterSheet);
 els.filterCloseBtn.addEventListener("click", closeFilterSheet);
@@ -914,14 +870,14 @@ els.filterModal.addEventListener("click", (e) => {
 });
 
 els.sortSegmented.addEventListener("click", (e) => {
-  const btn = e.target.closest(".ios-seg-option");
+  const btn = e.target.closest(".unm-seg-option");
   if (!btn) return;
   draftFilter.sort = btn.dataset.sort;
   syncFilterSheetUI();
 });
 
 els.datePresets.addEventListener("click", (e) => {
-  const btn = e.target.closest(".ios-preset-btn");
+  const btn = e.target.closest(".unm-preset-btn");
   if (!btn) return;
   const preset = btn.dataset.datePreset;
   if (preset === "all") draftFilter.date = "";
@@ -967,7 +923,6 @@ els.sheetApplyBtn.addEventListener("click", () => {
   fetchNews();
 });
 
-// Article Card Click -> Open Modal
 function handleCardClick(e) {
   const card = e.target.closest("article[data-article-id]");
   if (!card) return;
@@ -978,7 +933,6 @@ function handleCardClick(e) {
 els.heroSlot.addEventListener("click", handleCardClick);
 els.newsGrid.addEventListener("click", handleCardClick);
 
-// Share Link Button
 els.modalShareBtn.addEventListener("click", async () => {
   if (!state.activeArticle) return;
   const shareUrl = `${window.location.origin}${window.location.pathname}?article=${encodeURIComponent(
@@ -995,11 +949,10 @@ els.modalShareBtn.addEventListener("click", async () => {
       els.modalShareLabel.textContent = t("shareLink");
     }, 1800);
   } catch {
-    // Fallback ignored
+    // Ignore clipboard error
   }
 });
 
-// Modal Close & Browser Back Button
 els.modalCloseBtn.addEventListener("click", () => closeArticleModal(true));
 els.modal.addEventListener("click", (e) => {
   if (e.target === els.modal) closeArticleModal(true);
@@ -1019,7 +972,6 @@ window.addEventListener("popstate", () => {
   }
 });
 
-// Pagination
 els.prevPageBtn.addEventListener("click", () => {
   if (state.page > 1) {
     state.page -= 1;
@@ -1035,7 +987,6 @@ els.nextPageBtn.addEventListener("click", () => {
   }
 });
 
-// Initialize App
 syncThemeIcons();
 applyLanguageUI();
 fetchLiveFacts();

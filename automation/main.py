@@ -1,8 +1,8 @@
 """
-Main Automation Pipeline Orchestrator for Update News Myanmar (v5):
-- Actively verifies every article's image URL returns HTTP 200 image/* (>= 4KB) before publishing
-- Guarantees zero imageless or broken-image articles
-- Updates 30-minute crisp, easy-to-read Live News Facts on Home Page
+Main Automation Pipeline Orchestrator for Update News Myanmar (v6):
+- Triggers Admin Auto-Delete Retention Policy (/api/admin/cleanup) on every 30-min run
+- Actively verifies every article photo returns HTTP 200 image/* (>= 4KB)
+- Updates 30-minute crisp Live News Facts on Home Page
 """
 
 from __future__ import annotations
@@ -72,6 +72,15 @@ class WorkerClient:
         resp.raise_for_status()
         return resp.json()
 
+    def run_auto_cleanup(self) -> dict[str, Any]:
+        resp = self.session.post(
+            f"{self.base_url}/api/admin/cleanup",
+            json={},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
 
 def _pick_verified_image(candidates: list[str | None]) -> str | None:
     seen: set[str] = set()
@@ -107,6 +116,18 @@ def run_pipeline() -> int:
     except Exception as exc:
         logger.error("Pipeline initialization failed: %s", exc)
         return 1
+
+    # 1. Execute scheduled auto-delete retention policy (if configured by Admin via /autodelete)
+    try:
+        cleanup = worker.run_auto_cleanup()
+        if cleanup.get("enabled"):
+            logger.info(
+                "Auto-delete policy (%d day(s)) removed %d expired article(s).",
+                cleanup.get("days", 0),
+                cleanup.get("deleted", 0),
+            )
+    except Exception as exc:
+        logger.warning("Auto-cleanup check skipped: %s", exc)
 
     articles = fetch_recent_articles(feeds_path, max_age_hours=12)
     if not articles:
@@ -158,7 +179,6 @@ def run_pipeline() -> int:
                 )
                 consumed_hashes.add(rel["url_hash"])
 
-            # Actively verify at least one candidate image is 200 OK real photo (>= 4KB)
             image_url = _pick_verified_image(image_candidates)
             if not image_url:
                 skipped_no_image += 1
@@ -218,7 +238,7 @@ def run_pipeline() -> int:
 
             mode_str = "AUTO-PUBLISHED" if draft_resp.get("auto_approved") else "DRAFT"
             logger.info(
-                "%s #%s (ID: %s) sent to Telegram (%d/%d): [%s] %s",
+                "%s #%s (ID: %s) sent (%d/%d): [%s] %s",
                 mode_str,
                 draft_resp.get("id"),
                 draft_resp.get("public_id"),
@@ -244,9 +264,9 @@ def run_pipeline() -> int:
         facts = gemini.generate_news_facts(fact_sources)
         if facts:
             facts_resp = worker.save_facts(facts)
-            logger.info("Updated %d live news facts on Home Page.", facts_resp.get("count", len(facts)))
+            logger.info("Updated %d live news facts.", facts_resp.get("count", len(facts)))
     except Exception as exc:
-        logger.warning("Live news facts update skipped due to error: %s", exc)
+        logger.warning("Live news facts update skipped: %s", exc)
 
     logger.info(
         "Pipeline complete | submitted=%d | existing=%d | no_img=%d | irrelevant=%d | dup=%d | failed=%d",

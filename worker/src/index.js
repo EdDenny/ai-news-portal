@@ -1,11 +1,3 @@
-/**
- * Update News Myanmar — Cloudflare Worker Backend & Telegram Admin Bot (v5)
- * Adds:
- * - GET /api/img?url=... : Edge-cached Image Proxy (fixes CDN hotlink / mobile ISP / VPN image blocks)
- * Plus all v4 features: Auto-Approve (/auto_on, /auto_off), Per-Article View Counts (/views, /stats),
- * 30-min Live News Facts (/api/facts), SEO (/sitemap.xml, /rss.xml), 7-digit IDs, Admin Deletion.
- */
-
 const VALID_CATEGORIES = new Set([
   "Myanmar",
   "World",
@@ -18,34 +10,94 @@ const VALID_CATEGORIES = new Set([
 ]);
 
 const MYANMAR_OFFSET_MS = 6.5 * 60 * 60 * 1000;
+const MAX_JSON_BODY_BYTES = 262144; // 256 KB strict cap
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-API-Secret, X-Telegram-Bot-Api-Secret-Token",
-  "Access-Control-Max-Age": "86400",
+const ALLOWED_ORIGINS = new Set([
+  "https://aiupdatenews.org",
+  "https://www.aiupdatenews.org",
+]);
+
+// Lightweight per-isolate rate limiter (resets automatically per window)
+const rateBuckets = new Map();
+
+function checkRateLimit(ip, bucketKey, maxRequests, windowMs) {
+  const now = Date.now();
+  const key = `${bucketKey}:${ip}`;
+  let entry = rateBuckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    entry = { count: 1, resetAt: now + windowMs };
+    rateBuckets.set(key, entry);
+    if (rateBuckets.size > 4000) {
+      for (const [k, v] of rateBuckets) {
+        if (now > v.resetAt) rateBuckets.delete(k);
+      }
+    }
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= maxRequests;
+}
+
+function getCorsHeaders(request) {
+  const origin = (request.headers.get("Origin") || "").trim();
+  const isAllowed =
+    ALLOWED_ORIGINS.has(origin) ||
+    /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin) ||
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+
+  return {
+    "Access-Control-Allow-Origin": isAllowed ? origin : "https://www.aiupdatenews.org",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-API-Secret, X-Telegram-Bot-Api-Secret-Token",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
+  };
+}
+
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+  "X-Robots-Tag": "noindex, nofollow",
 };
 
-function jsonResponse(payload, status = 200, extraHeaders = {}) {
+function jsonResponse(request, payload, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      ...getCorsHeaders(request),
       ...extraHeaders,
     },
   });
 }
 
-function xmlResponse(xml, status = 200) {
+function xmlResponse(request, xml, status = 200) {
   return new Response(xml, {
     status,
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
       "Cache-Control": "public, max-age=300",
-      ...CORS_HEADERS,
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      ...getCorsHeaders(request),
     },
   });
+}
+
+async function readJsonSafely(request) {
+  const contentLength = Number(request.headers.get("Content-Length") || "0");
+  if (contentLength > MAX_JSON_BODY_BYTES) return null;
+  const raw = await request.text();
+  if (raw.length > MAX_JSON_BODY_BYTES) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 
 async function timingSafeEqual(a, b) {
@@ -88,7 +140,7 @@ async function verifyApiSecret(request, env) {
   return timingSafeEqual(provided, env.API_SECRET);
 }
 
-/* ---------- Edge-Cached Image Proxy (Bypasses Hotlink / VPN / Mobile CDN Blocks) ---------- */
+/* ---------- SSRF-Proof, Source-Stealth Media Proxy (/api/media/:public_id) ---------- */
 function isSafeExternalImageUrl(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -109,11 +161,16 @@ function isSafeExternalImageUrl(rawUrl) {
   }
 }
 
-async function handleImageProxy(request) {
-  const url = new URL(request.url);
-  const target = (url.searchParams.get("url") || "").trim();
+async function handleMediaByPublicId(publicId, request, env) {
+  const row = await env.DB.prepare(
+    "SELECT image_url FROM articles WHERE public_id = ? AND status = 'approved' LIMIT 1"
+  )
+    .bind(publicId)
+    .first();
+
+  const target = (row?.image_url || "").trim();
   if (!target || !isSafeExternalImageUrl(target)) {
-    return new Response("Invalid image URL", { status: 400, headers: CORS_HEADERS });
+    return new Response(null, { status: 404, headers: SECURITY_HEADERS });
   }
 
   try {
@@ -129,12 +186,12 @@ async function handleImageProxy(request) {
     });
 
     if (!upstream.ok) {
-      return new Response("Image unavailable", { status: 404, headers: CORS_HEADERS });
+      return new Response(null, { status: 404, headers: SECURITY_HEADERS });
     }
 
     const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
     if (!contentType.startsWith("image/") && !contentType.includes("octet-stream")) {
-      return new Response("Not an image", { status: 415, headers: CORS_HEADERS });
+      return new Response(null, { status: 415, headers: SECURITY_HEADERS });
     }
 
     return new Response(upstream.body, {
@@ -142,15 +199,17 @@ async function handleImageProxy(request) {
       headers: {
         "Content-Type": contentType.startsWith("image/") ? contentType : "image/jpeg",
         "Cache-Control": "public, max-age=86400, s-maxage=86400",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
         "Access-Control-Allow-Origin": "*",
       },
     });
   } catch {
-    return new Response("Image fetch failed", { status: 502, headers: CORS_HEADERS });
+    return new Response(null, { status: 502, headers: SECURITY_HEADERS });
   }
 }
 
-/* ---------- Settings Helpers ---------- */
+/* ---------- Settings & Auto-Retention Helpers ---------- */
 async function getSetting(env, key, defaultValue = "") {
   try {
     const row = await env.DB.prepare("SELECT value FROM settings WHERE key = ? LIMIT 1")
@@ -176,6 +235,63 @@ async function setSetting(env, key, value) {
 async function isAutoApproveEnabled(env) {
   const val = await getSetting(env, "auto_approve", "false");
   return val.toLowerCase() === "true";
+}
+
+async function getAutoDeleteDays(env) {
+  const raw = await getSetting(env, "auto_delete_days", "0");
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function formatRetentionLabelMm(days) {
+  if (!days || days <= 0) return "ပိတ်ထားသည် (OFF)";
+  if (days % 30 === 0 && days >= 30) {
+    const months = days / 30;
+    return `${months} လ (${days} ရက်) ထက်ကျော်လျှင် အလိုအလျောက်ဖျက်မည်`;
+  }
+  return `${days} ရက်ထက်ကျော်လျှင် အလိုအလျောက်ဖျက်မည်`;
+}
+
+function parseRetentionArg(arg) {
+  const s = String(arg || "").trim().toLowerCase();
+  if (!s) return null;
+  if (s === "off" || s === "0" || s === "disable" || s === "none") return 0;
+
+  const dayMatch = s.match(/^(\d{1,4})d?$/);
+  if (dayMatch) {
+    const d = parseInt(dayMatch[1], 10);
+    return d >= 1 && d <= 3650 ? d : null;
+  }
+  const weekMatch = s.match(/^(\d{1,3})w$/);
+  if (weekMatch) {
+    const d = parseInt(weekMatch[1], 10) * 7;
+    return d >= 1 && d <= 3650 ? d : null;
+  }
+  const monthMatch = s.match(/^(\d{1,2})m$/);
+  if (monthMatch) {
+    const d = parseInt(monthMatch[1], 10) * 30;
+    return d >= 1 && d <= 3650 ? d : null;
+  }
+  return null;
+}
+
+async function executeAutoCleanup(env) {
+  const days = await getAutoDeleteDays(env);
+  if (days <= 0) {
+    return { enabled: false, days: 0, deleted: 0 };
+  }
+  const cutoffIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const res = await env.DB.prepare(
+    "DELETE FROM articles WHERE COALESCE(published_at, created_at) < ?"
+  )
+    .bind(cutoffIso)
+    .run();
+  return {
+    enabled: true,
+    days,
+    deleted: Number(res.meta?.changes || 0),
+    cutoff_iso: cutoffIso,
+  };
 }
 
 async function generateUniquePublicId(env) {
@@ -280,16 +396,13 @@ async function sendDraftToTelegram(env, article, autoPublished = false) {
 
 async function handleCheckUrl(request, env) {
   if (!(await verifyApiSecret(request, env))) {
-    return jsonResponse({ error: "Unauthorized" }, 401);
+    return jsonResponse(request, { error: "Unauthorized" }, 401);
   }
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: "Invalid JSON body" }, 400);
-  }
+  const body = await readJsonSafely(request);
+  if (!body) return jsonResponse(request, { error: "Invalid JSON body" }, 400);
+
   const urlHash = typeof body.url_hash === "string" ? body.url_hash.trim() : "";
-  if (!urlHash) return jsonResponse({ error: "Missing url_hash" }, 400);
+  if (!urlHash) return jsonResponse(request, { error: "Missing url_hash" }, 400);
 
   const existing = await env.DB.prepare(
     "SELECT id, public_id, status FROM articles WHERE url_hash = ? LIMIT 1"
@@ -298,13 +411,13 @@ async function handleCheckUrl(request, env) {
     .first();
 
   const recentRows = await env.DB.prepare(
-    `SELECT title_en, title_mm FROM articles
+    `SELECT title_en FROM articles
      WHERE created_at >= datetime('now', '-24 hours')
      ORDER BY created_at DESC LIMIT 150`
   ).all();
 
   const recentTitles = (recentRows.results || []).map((r) => r.title_en).filter(Boolean);
-  return jsonResponse({
+  return jsonResponse(request, {
     exists: Boolean(existing),
     status: existing ? existing.status : null,
     recent_titles: recentTitles,
@@ -313,14 +426,10 @@ async function handleCheckUrl(request, env) {
 
 async function handleCreateDraft(request, env) {
   if (!(await verifyApiSecret(request, env))) {
-    return jsonResponse({ error: "Unauthorized" }, 401);
+    return jsonResponse(request, { error: "Unauthorized" }, 401);
   }
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: "Invalid JSON body" }, 400);
-  }
+  const body = await readJsonSafely(request);
+  if (!body) return jsonResponse(request, { error: "Invalid JSON body" }, 400);
 
   const requiredFields = [
     "url_hash",
@@ -334,7 +443,7 @@ async function handleCreateDraft(request, env) {
   ];
   for (const field of requiredFields) {
     if (!body[field] || typeof body[field] !== "string" || !body[field].trim()) {
-      return jsonResponse({ error: `Missing or invalid field: ${field}` }, 400);
+      return jsonResponse(request, { error: `Missing or invalid field: ${field}` }, 400);
     }
   }
 
@@ -349,6 +458,7 @@ async function handleCreateDraft(request, env) {
 
   if (duplicate) {
     return jsonResponse(
+      request,
       {
         duplicate: true,
         id: duplicate.id,
@@ -404,6 +514,7 @@ async function handleCreateDraft(request, env) {
   }
 
   return jsonResponse(
+    request,
     {
       id: articleId,
       public_id: publicId,
@@ -417,14 +528,10 @@ async function handleCreateDraft(request, env) {
 
 async function handleSaveFacts(request, env) {
   if (!(await verifyApiSecret(request, env))) {
-    return jsonResponse({ error: "Unauthorized" }, 401);
+    return jsonResponse(request, { error: "Unauthorized" }, 401);
   }
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: "Invalid JSON body" }, 400);
-  }
+  const body = await readJsonSafely(request);
+  if (!body) return jsonResponse(request, { error: "Invalid JSON body" }, 400);
 
   const facts = Array.isArray(body.facts) ? body.facts : [];
   const validFacts = facts
@@ -439,7 +546,7 @@ async function handleSaveFacts(request, env) {
     .slice(0, 6);
 
   if (!validFacts.length) {
-    return jsonResponse({ error: "No valid facts provided" }, 400);
+    return jsonResponse(request, { error: "No valid facts provided" }, 400);
   }
 
   const nowIso = new Date().toISOString();
@@ -453,10 +560,10 @@ async function handleSaveFacts(request, env) {
       .run();
   }
 
-  return jsonResponse({ success: true, count: validFacts.length, updated_at: nowIso }, 201);
+  return jsonResponse(request, { success: true, count: validFacts.length, updated_at: nowIso }, 201);
 }
 
-async function handleGetFacts(env) {
+async function handleGetFacts(request, env) {
   const rows = await env.DB.prepare(
     "SELECT id, fact_mm, fact_en, category, created_at FROM news_facts ORDER BY id ASC LIMIT 6"
   ).all();
@@ -464,13 +571,18 @@ async function handleGetFacts(env) {
   const facts = rows.results || [];
   const updatedAt = facts.length ? facts[0].created_at : null;
   return jsonResponse(
+    request,
     { facts, updated_at: updatedAt },
     200,
     { "Cache-Control": "public, max-age=60" }
   );
 }
 
-async function handleIncrementView(identifier, env) {
+async function handleIncrementView(identifier, request, env) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (!checkRateLimit(ip, "view", 40, 60000)) {
+    return jsonResponse(request, { ok: true }, 200);
+  }
   const isSevenDigit = /^\d{7}$/.test(identifier);
   const query = isSevenDigit
     ? "UPDATE articles SET view_count = view_count + 1 WHERE public_id = ? AND status = 'approved'"
@@ -478,7 +590,15 @@ async function handleIncrementView(identifier, env) {
   const param = isSevenDigit ? identifier : Number(identifier);
 
   await env.DB.prepare(query).bind(param).run();
-  return jsonResponse({ ok: true });
+  return jsonResponse(request, { ok: true });
+}
+
+async function handleAdminCleanup(request, env) {
+  if (!(await verifyApiSecret(request, env))) {
+    return jsonResponse(request, { error: "Unauthorized" }, 401);
+  }
+  const result = await executeAutoCleanup(env);
+  return jsonResponse(request, result, 200);
 }
 
 async function handleAdminTelegramCommand(message, env) {
@@ -495,14 +615,23 @@ async function handleAdminTelegramCommand(message, env) {
   const cmd = parts[0].split("@")[0].toLowerCase();
 
   if (cmd === "/start" || cmd === "/help") {
-    const autoOn = await isAutoApproveEnabled(env);
+    const [autoOn, retentionDays] = await Promise.all([
+      isAutoApproveEnabled(env),
+      getAutoDeleteDays(env),
+    ]);
     const modeLabel = autoOn ? "⚡ Auto-Approve (ON)" : "✋ Manual Approve (OFF)";
     const helpMsg =
       `<b>Update News Myanmar — Admin Commands</b>\n` +
-      `လက်ရှိစနစ်: <b>${modeLabel}</b>\n\n` +
+      `Approve စနစ်: <b>${modeLabel}</b>\n` +
+      `Auto-Delete: <b>${escapeHtml(formatRetentionLabelMm(retentionDays))}</b>\n\n` +
       `<b>⚡ Auto-Approve စနစ်</b>\n` +
       `• <code>/auto_on</code> — သတင်းအသစ်ဝင်တာနဲ့ Site မှာ တန်းတင်မည်\n` +
       `• <code>/auto_off</code> — Admin ကိုယ်တိုင် Approve နှိပ်မှ တင်မည်\n\n` +
+      `<b>🧹 Auto-Delete (သတင်းဟောင်း ပုံမှန်အလိုအလျောက်ဖျက်ရန်)</b>\n` +
+      `• <code>/autodelete 7d</code> — ၇ ရက်ထက်ကျော်သော သတင်းများ ပုံမှန်ဖျက်မည်\n` +
+      `• <code>/autodelete 1m</code> — ၁ လ (ရက် ၃၀) ထက်ကျော်သော သတင်းများ ပုံမှန်ဖျက်မည်\n` +
+      `• <code>/autodelete 3m</code> — ၃ လ (ရက် ၉၀) ထက်ကျော်သော သတင်းများ ပုံမှန်ဖျက်မည်\n` +
+      `• <code>/autodelete off</code> — Auto-Delete ပိတ်မည်\n\n` +
       `<b>👁 View Count နှင့် စာရင်းချုပ်</b>\n` +
       `• <code>/views</code> — လူကြည့်အများဆုံး သတင်း ၁၅ ပုဒ် View Count ကြည့်ရန်\n` +
       `• <code>/views 1234567</code> — ID ၇ လုံးဖြင့် သတင်း ၁ ပုဒ် View Count ကြည့်ရန်\n` +
@@ -517,12 +646,51 @@ async function handleAdminTelegramCommand(message, env) {
     return;
   }
 
+  if (cmd === "/autodelete") {
+    if (!parts[1]) {
+      const currentDays = await getAutoDeleteDays(env);
+      await sendTelegramAdminReply(
+        env,
+        chatId,
+        `🧹 <b>လက်ရှိ Auto-Delete စနစ်</b>\n${escapeHtml(formatRetentionLabelMm(currentDays))}\n\nပြောင်းလဲရန် ဥပမာ:\n• <code>/autodelete 7d</code> (၇ ရက်)\n• <code>/autodelete 1m</code> (၁ လ)\n• <code>/autodelete 3m</code> (၃ လ)\n• <code>/autodelete off</code> (ပိတ်ရန်)`
+      );
+      return;
+    }
+
+    const parsedDays = parseRetentionArg(parts[1]);
+    if (parsedDays === null) {
+      await sendTelegramAdminReply(
+        env,
+        chatId,
+        `⚠️ ပုံစံမှားနေပါသည်။ ဥပမာ — <code>/autodelete 7d</code>, <code>/autodelete 1m</code>, <code>/autodelete 3m</code>, သို့မဟုတ် <code>/autodelete off</code> လို့ ရိုက်ပါ။`
+      );
+      return;
+    }
+
+    await setSetting(env, "auto_delete_days", String(parsedDays));
+    if (parsedDays === 0) {
+      await sendTelegramAdminReply(env, chatId, `🧹 <b>Auto-Delete ပိတ်ပြီးပါပြီ။</b> သတင်းဟောင်းများကို အလိုအလျောက် မဖျက်တော့ပါ။`);
+      return;
+    }
+
+    const cleanupRes = await executeAutoCleanup(env);
+    await sendTelegramAdminReply(
+      env,
+      chatId,
+      `🧹 <b>Auto-Delete သတ်မှတ်ပြီးပါပြီ။</b>\n\n` +
+        `📌 စည်းကမ်း: <b>${escapeHtml(formatRetentionLabelMm(parsedDays))}</b>\n` +
+        `🗑 ယခုချက်ချင်း ဖျက်ပြီးသော သတင်းဟောင်း: <b>${cleanupRes.deleted}</b> ပုဒ်\n\n` +
+        `နောက်ပိုင်း နာရီဝက်တိုင်း သတ်မှတ်ရက်ကျော်တဲ့ သတင်းဟောင်းတွေကို အလိုအလျောက် ရှင်းလင်းပေးသွားပါမယ်။`
+    );
+    return;
+  }
+
   if (cmd === "/auto_on") {
     await setSetting(env, "auto_approve", "true");
     await sendTelegramAdminReply(
       env,
       chatId,
-      `⚡ <b>Auto-Approve ဖွင့်ပြီးပါပြီ။</b>\n\nနောက်ထပ်ဝင်လာမယ့် သတင်းအသစ်တွေကို Website မှာ အလိုအလျောက် တန်းတင်ပေးပြီး Telegram မှာ အသိပေးစာ (Delete ခလုတ်ပါ) ပို့ပေးပါမယ်။\n\nပြန်ပိတ်ချင်ရင် <code>/auto_off</code> ရိုက်ပါ။`
+      `⚡ <b>Auto-Approve ဖွင့်ပြီးပါပြီ။</b>\n\nနောက်ထပ်ဝင်လာမယ့် သတင်းအသစ်တွေကို Website မှာ အလိုအလျောက် တန်းတင်ပေးပြီး Telegram မှာ Delete ခလုတ်နဲ့ အသိပေးပါမယ်။\n\nပြန်ပိတ်ချင်ရင် <code>/auto_off</code> ရိုက်ပါ။`
     );
     return;
   }
@@ -532,16 +700,17 @@ async function handleAdminTelegramCommand(message, env) {
     await sendTelegramAdminReply(
       env,
       chatId,
-      `✋ <b>Manual Approve ပြန်ပြောင်းပြီးပါပြီ။</b>\n\nသတင်းအသစ်တွေကို Telegram မှာ Admin Approve နှိပ်မှ Website မှာ တင်ပါမယ်။`
+      `✋ <b>Manual Approve ပြန်ပြောင်းပြီးပါပြီ။</b>\n\nသတင်းအသစ်တွေကို Admin Approve နှိပ်မှ Website မှာ တင်ပါမယ်။`
     );
     return;
   }
 
   if (cmd === "/stats") {
-    const [statusRows, viewRow, autoOn] = await Promise.all([
+    const [statusRows, viewRow, autoOn, retentionDays] = await Promise.all([
       env.DB.prepare("SELECT status, COUNT(*) AS cnt FROM articles GROUP BY status").all(),
       env.DB.prepare("SELECT COALESCE(SUM(view_count), 0) AS total_views FROM articles WHERE status = 'approved'").first(),
       isAutoApproveEnabled(env),
+      getAutoDeleteDays(env),
     ]);
     const counts = { approved: 0, pending: 0, rejected: 0 };
     for (const r of statusRows.results || []) counts[r.status] = Number(r.cnt || 0);
@@ -553,7 +722,8 @@ async function handleAdminTelegramCommand(message, env) {
       env,
       chatId,
       `<b>📊 Update News Myanmar — စာရင်းချုပ်</b>\n\n` +
-        `⚙️ စနစ်: <b>${modeLabel}</b>\n` +
+        `⚙️ Approve: <b>${modeLabel}</b>\n` +
+        `🧹 Auto-Delete: <b>${escapeHtml(formatRetentionLabelMm(retentionDays))}</b>\n` +
         `✅ Published: <b>${counts.approved}</b>\n` +
         `⏳ Pending: <b>${counts.pending}</b>\n` +
         `❌ Rejected: <b>${counts.rejected}</b>\n` +
@@ -703,24 +873,20 @@ async function handleTelegramWebhook(request, env) {
   if (env.TELEGRAM_WEBHOOK_SECRET) {
     const tokenHeader = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
     if (!(await timingSafeEqual(tokenHeader, env.TELEGRAM_WEBHOOK_SECRET))) {
-      return jsonResponse({ error: "Forbidden" }, 403);
+      return jsonResponse(request, { error: "Forbidden" }, 403);
     }
   }
 
-  let update;
-  try {
-    update = await request.json();
-  } catch {
-    return jsonResponse({ error: "Invalid JSON" }, 400);
-  }
+  const update = await readJsonSafely(request);
+  if (!update) return jsonResponse(request, { error: "Invalid JSON" }, 400);
 
   if (update?.message?.text) {
     await handleAdminTelegramCommand(update.message, env);
-    return jsonResponse({ ok: true });
+    return jsonResponse(request, { ok: true });
   }
 
   const callbackQuery = update?.callback_query;
-  if (!callbackQuery) return jsonResponse({ ok: true });
+  if (!callbackQuery) return jsonResponse(request, { ok: true });
 
   const fromId = String(callbackQuery.from?.id ?? "");
   const adminId = String(env.ADMIN_CHAT_ID ?? "");
@@ -730,7 +896,7 @@ async function handleTelegramWebhook(request, env) {
       text: "Unauthorized action.",
       show_alert: true,
     });
-    return jsonResponse({ ok: true });
+    return jsonResponse(request, { ok: true });
   }
 
   const chatId = callbackQuery.message?.chat?.id;
@@ -751,7 +917,7 @@ async function handleTelegramWebhook(request, env) {
         callback_query_id: callbackQuery.id,
         text: "Already deleted.",
       });
-      return jsonResponse({ ok: true });
+      return jsonResponse(request, { ok: true });
     }
 
     await env.DB.prepare("DELETE FROM articles WHERE public_id = ?").bind(pubId).run();
@@ -770,7 +936,7 @@ async function handleTelegramWebhook(request, env) {
         reply_markup: { inline_keyboard: [] },
       });
     }
-    return jsonResponse({ ok: true });
+    return jsonResponse(request, { ok: true });
   }
 
   const match = dataStr.match(/^(approve|reject):(\d+)$/);
@@ -779,7 +945,7 @@ async function handleTelegramWebhook(request, env) {
       callback_query_id: callbackQuery.id,
       text: "Invalid callback command.",
     });
-    return jsonResponse({ ok: true });
+    return jsonResponse(request, { ok: true });
   }
 
   const action = match[1];
@@ -797,7 +963,7 @@ async function handleTelegramWebhook(request, env) {
       text: "Article not found.",
       show_alert: true,
     });
-    return jsonResponse({ ok: true });
+    return jsonResponse(request, { ok: true });
   }
 
   let statusFooter = "";
@@ -844,13 +1010,32 @@ async function handleTelegramWebhook(request, env) {
     });
   }
 
-  return jsonResponse({ ok: true });
+  return jsonResponse(request, { ok: true });
+}
+
+function sanitizePublicArticleRow(row) {
+  return {
+    id: row.id,
+    public_id: row.public_id,
+    category: row.category,
+    title_mm: row.title_mm,
+    summary_mm: row.summary_mm,
+    content_mm: row.content_mm,
+    has_image: Boolean(row.image_url && String(row.image_url).trim()),
+    published_at: row.published_at,
+    created_at: row.created_at,
+  };
 }
 
 async function handleGetNews(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (!checkRateLimit(ip, "news", 120, 60000)) {
+    return jsonResponse(request, { error: "Too Many Requests" }, 429);
+  }
+
   const url = new URL(request.url);
   const categoriesParam = (url.searchParams.get("categories") || url.searchParams.get("category") || "").trim();
-  const search = (url.searchParams.get("search") || "").trim();
+  const search = (url.searchParams.get("search") || "").trim().slice(0, 80);
   const dateParam = (url.searchParams.get("date") || "").trim();
   const dateFrom = (url.searchParams.get("date_from") || "").trim();
   const dateTo = (url.searchParams.get("date_to") || "").trim();
@@ -929,15 +1114,15 @@ async function handleGetNews(request, env) {
     .bind(...params, limit, offset)
     .all();
 
-  return jsonResponse({
-    articles: rows.results || [],
+  return jsonResponse(request, {
+    articles: (rows.results || []).map(sanitizePublicArticleRow),
     total,
     page,
     totalPages,
   });
 }
 
-async function handleGetSingleArticle(identifier, env) {
+async function handleGetSingleArticle(identifier, request, env) {
   const isSevenDigit = /^\d{7}$/.test(identifier);
   const query = isSevenDigit
     ? `SELECT id, public_id, category, title_mm, summary_mm, content_mm, image_url, published_at, created_at
@@ -949,13 +1134,12 @@ async function handleGetSingleArticle(identifier, env) {
     .bind(isSevenDigit ? identifier : Number(identifier))
     .first();
 
-  if (!article) return jsonResponse({ error: "Article not found" }, 404);
-  return jsonResponse(article);
+  if (!article) return jsonResponse(request, { error: "Not Found" }, 404);
+  return jsonResponse(request, sanitizePublicArticleRow(article));
 }
 
 async function handleSitemapXml(request, env) {
-  const url = new URL(request.url);
-  const siteBase = (url.searchParams.get("site") || env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org")
+  const siteBase = (env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org")
     .trim()
     .replace(/\/+$/, "");
 
@@ -979,62 +1163,17 @@ async function handleSitemapXml(request, env) {
   }
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>`;
-  return xmlResponse(xml);
-}
-
-async function handleRssXml(request, env) {
-  const url = new URL(request.url);
-  const siteBase = (url.searchParams.get("site") || env.SITE_PUBLIC_URL || "https://www.aiupdatenews.org")
-    .trim()
-    .replace(/\/+$/, "");
-
-  const rows = await env.DB.prepare(
-    `SELECT public_id, category, title_mm, summary_mm, image_url, COALESCE(published_at, created_at) AS pub_date
-     FROM articles
-     WHERE status = 'approved'
-     ORDER BY COALESCE(published_at, created_at) DESC
-     LIMIT 30`
-  ).all();
-
-  const items = (rows.results || []).map((r) => {
-    const link = `${siteBase}/?article=${r.public_id}`;
-    const pubDateRfc = new Date(r.pub_date || Date.now()).toUTCString();
-    const enclosure = r.image_url
-      ? `\n      <enclosure url="${escapeXml(r.image_url)}" type="image/jpeg" />`
-      : "";
-    return `    <item>
-      <title>${escapeXml(r.title_mm)}</title>
-      <link>${escapeXml(link)}</link>
-      <guid isPermaLink="true">${escapeXml(link)}</guid>
-      <category>${escapeXml(r.category)}</category>
-      <pubDate>${escapeXml(pubDateRfc)}</pubDate>
-      <description>${escapeXml(r.summary_mm)}</description>${enclosure}
-    </item>`;
-  });
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-  <channel>
-    <title>Update News Myanmar</title>
-    <link>${escapeXml(siteBase)}/</link>
-    <description>နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများ — Daily Myanmar &amp; International News</description>
-    <language>my</language>
-    <lastBuildDate>${escapeXml(new Date().toUTCString())}</lastBuildDate>
-${items.join("\n")}
-  </channel>
-</rss>`;
-
-  return xmlResponse(xml);
+  return xmlResponse(request, xml);
 }
 
 async function handleAdminDeleteById(publicId, request, env) {
-  if (!(await verifyApiSecret(request, env))) return jsonResponse({ error: "Unauthorized" }, 401);
+  if (!(await verifyApiSecret(request, env))) return jsonResponse(request, { error: "Unauthorized" }, 401);
   const res = await env.DB.prepare("DELETE FROM articles WHERE public_id = ?").bind(publicId).run();
-  return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0), public_id: publicId });
+  return jsonResponse(request, { success: true, deleted: Number(res.meta?.changes || 0), public_id: publicId });
 }
 
 async function handleAdminDeleteByDate(request, env) {
-  if (!(await verifyApiSecret(request, env))) return jsonResponse({ error: "Unauthorized" }, 401);
+  if (!(await verifyApiSecret(request, env))) return jsonResponse(request, { error: "Unauthorized" }, 401);
   const url = new URL(request.url);
   const dateParam = (url.searchParams.get("date") || "").trim();
   const beforeParam = (url.searchParams.get("before") || "").trim();
@@ -1043,45 +1182,46 @@ async function handleAdminDeleteByDate(request, env) {
 
   if (dateParam) {
     const r = myanmarDateToUtcRange(dateParam);
-    if (!r) return jsonResponse({ error: "Invalid date format" }, 400);
+    if (!r) return jsonResponse(request, { error: "Invalid date format" }, 400);
     const res = await env.DB.prepare(
       "DELETE FROM articles WHERE COALESCE(published_at, created_at) >= ? AND COALESCE(published_at, created_at) < ?"
     ).bind(r.startIso, r.endIso).run();
-    return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0) });
+    return jsonResponse(request, { success: true, deleted: Number(res.meta?.changes || 0) });
   }
   if (beforeParam) {
     const r = myanmarDateToUtcRange(beforeParam);
-    if (!r) return jsonResponse({ error: "Invalid before format" }, 400);
+    if (!r) return jsonResponse(request, { error: "Invalid before format" }, 400);
     const res = await env.DB.prepare("DELETE FROM articles WHERE COALESCE(published_at, created_at) < ?")
       .bind(r.startIso).run();
-    return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0) });
+    return jsonResponse(request, { success: true, deleted: Number(res.meta?.changes || 0) });
   }
   if (fromParam && toParam) {
     const startR = myanmarDateToUtcRange(fromParam);
     const endR = myanmarDateToUtcRange(toParam);
-    if (!startR || !endR) return jsonResponse({ error: "Invalid from/to format" }, 400);
+    if (!startR || !endR) return jsonResponse(request, { error: "Invalid from/to format" }, 400);
     const res = await env.DB.prepare(
       "DELETE FROM articles WHERE COALESCE(published_at, created_at) >= ? AND COALESCE(published_at, created_at) < ?"
     ).bind(startR.startIso, endR.endIso).run();
-    return jsonResponse({ success: true, deleted: Number(res.meta?.changes || 0) });
+    return jsonResponse(request, { success: true, deleted: Number(res.meta?.changes || 0) });
   }
-  return jsonResponse({ error: "Provide date, before, or from & to query params" }, 400);
+  return jsonResponse(request, { error: "Provide date, before, or from & to query params" }, 400);
 }
 
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return new Response(null, { status: 204, headers: { ...SECURITY_HEADERS, ...getCorsHeaders(request) } });
     }
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
     try {
       if (request.method === "GET" && pathname === "/health") {
-        return jsonResponse({ status: "ok", version: "v5", timestamp: new Date().toISOString() });
+        return jsonResponse(request, { ok: true });
       }
-      if (request.method === "GET" && pathname === "/api/img") {
-        return await handleImageProxy(request);
+      const mediaMatch = pathname.match(/^\/api\/media\/(\d{7})$/);
+      if (request.method === "GET" && mediaMatch) {
+        return await handleMediaByPublicId(mediaMatch[1], request, env);
       }
       if (request.method === "POST" && pathname === "/api/check-url") {
         return await handleCheckUrl(request, env);
@@ -1093,7 +1233,10 @@ export default {
         return await handleSaveFacts(request, env);
       }
       if (request.method === "GET" && pathname === "/api/facts") {
-        return await handleGetFacts(env);
+        return await handleGetFacts(request, env);
+      }
+      if (request.method === "POST" && pathname === "/api/admin/cleanup") {
+        return await handleAdminCleanup(request, env);
       }
       if (request.method === "POST" && pathname === "/webhook/telegram") {
         return await handleTelegramWebhook(request, env);
@@ -1103,17 +1246,14 @@ export default {
       }
       const viewMatch = pathname.match(/^\/api\/news\/(\d+)\/view$/);
       if (request.method === "POST" && viewMatch) {
-        return await handleIncrementView(viewMatch[1], env);
+        return await handleIncrementView(viewMatch[1], request, env);
       }
       const singleArticleMatch = pathname.match(/^\/api\/news\/(\d+)$/);
       if (request.method === "GET" && singleArticleMatch) {
-        return await handleGetSingleArticle(singleArticleMatch[1], env);
+        return await handleGetSingleArticle(singleArticleMatch[1], request, env);
       }
       if (request.method === "GET" && pathname === "/sitemap.xml") {
         return await handleSitemapXml(request, env);
-      }
-      if (request.method === "GET" && pathname === "/rss.xml") {
-        return await handleRssXml(request, env);
       }
       const adminDelIdMatch = pathname.match(/^\/api\/admin\/article\/(\d{7})$/);
       if (request.method === "DELETE" && adminDelIdMatch) {
@@ -1122,10 +1262,10 @@ export default {
       if (request.method === "DELETE" && pathname === "/api/admin/articles") {
         return await handleAdminDeleteByDate(request, env);
       }
-      return jsonResponse({ error: "Not Found" }, 404);
+      return jsonResponse(request, { error: "Not Found" }, 404);
     } catch (err) {
       console.error("Unhandled Worker error:", err);
-      return jsonResponse({ error: "Internal Server Error" }, 500);
+      return jsonResponse(request, { error: "Internal Server Error" }, 500);
     }
   },
 };
