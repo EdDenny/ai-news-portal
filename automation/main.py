@@ -1,7 +1,9 @@
 """
-Main Automation Pipeline Orchestrator for Update News Myanmar.
-Scrapes full article text, clusters matching stories across multiple outlets,
-synthesizes comprehensive Burmese reports, and submits drafts immediately to Telegram.
+Main Automation Pipeline Orchestrator for Update News Myanmar (v4):
+- Audio/TTS completely removed for fast execution
+- Guarantees high-res images (RSS + og:image + JSON-LD + related-source fallback; skips imageless stories)
+- Spotless Burmese spelling & multi-source synthesis
+- Generates 30-minute Live News Facts tied to latest breaking news & publishes to Worker /api/facts
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("pipeline")
 
-RATE_PACE_SECONDS = 3
+RATE_PACE_SECONDS = 2
 
 
 class WorkerClient:
@@ -55,6 +57,15 @@ class WorkerClient:
             f"{self.base_url}/api/draft",
             json=payload,
             timeout=30,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    def save_facts(self, facts: list[dict[str, str]]) -> dict[str, Any]:
+        resp = self.session.post(
+            f"{self.base_url}/api/facts",
+            json={"facts": facts},
+            timeout=20,
         )
         resp.raise_for_status()
         return resp.json()
@@ -90,15 +101,17 @@ def run_pipeline() -> int:
 
     submitted_count = 0
     skipped_existing = 0
+    skipped_no_image = 0
     skipped_irrelevant = 0
     skipped_duplicate_topic = 0
     failed_count = 0
     session_titles: list[str] = []
     consumed_hashes: set[str] = set()
+    latest_for_facts: list[dict[str, str]] = []
 
     for article in articles:
         if submitted_count >= max_articles_per_run:
-            logger.info("Reached MAX_ARTICLES_PER_RUN (%d). Stopping run.", max_articles_per_run)
+            logger.info("Reached MAX_ARTICLES_PER_RUN (%d). Stopping article loop.", max_articles_per_run)
             break
 
         title_en = article["title_en"]
@@ -114,17 +127,18 @@ def run_pipeline() -> int:
 
             recent_titles = list(check_data.get("recent_titles") or []) + session_titles
 
-            # Scrape full article text & og:image from primary source
+            # Scrape full article text & high-res image from primary source
             scraped_img, full_body_en = scrape_article_details(article["source_url"], timeout=7)
-            image_url = article.get("image_url") or scraped_img
+            # Prefer high-res scraped og:image/JSON-LD over small RSS thumbnails
+            image_url = scraped_img or article.get("image_url")
 
             # Find related articles from other outlets covering the same story
             related = find_related_articles(article, articles, max_related=2)
             enriched_related: list[dict[str, Any]] = []
             for rel in related:
                 rel_img, rel_body = scrape_article_details(rel["source_url"], timeout=6)
-                if not image_url and rel_img:
-                    image_url = rel_img
+                if not image_url:
+                    image_url = rel_img or rel.get("image_url")
                 enriched_related.append(
                     {
                         "title_en": rel["title_en"],
@@ -134,11 +148,13 @@ def run_pipeline() -> int:
                 )
                 consumed_hashes.add(rel["url_hash"])
 
-            logger.info(
-                "Synthesizing with Gemini (%d source(s)): %s",
-                1 + len(enriched_related),
-                title_en,
-            )
+            # Ensure every published story has a real, valid image
+            if not image_url:
+                skipped_no_image += 1
+                logger.info("Skipped (no valid image found): %s", title_en)
+                continue
+
+            logger.info("Synthesizing (%d source(s)): %s", 1 + len(enriched_related), title_en)
             gemini_result = gemini.process_article(
                 article,
                 recent_titles,
@@ -175,16 +191,24 @@ def run_pipeline() -> int:
                 "summary_mm": gemini_result["summary_mm"],
                 "content_mm": gemini_result["content_mm"],
                 "image_url": image_url,
-                "audio_url": None,
             }
 
             draft_resp = worker.submit_draft(draft_payload)
             submitted_count += 1
             session_titles.append(title_en)
             consumed_hashes.add(url_hash)
+            latest_for_facts.append(
+                {
+                    "category": gemini_result["category"],
+                    "title": title_en,
+                    "summary": gemini_result["summary_mm"],
+                }
+            )
 
+            mode_str = "AUTO-PUBLISHED" if draft_resp.get("auto_approved") else "DRAFT"
             logger.info(
-                "Draft #%s (ID: %s) sent to Telegram (%d/%d): [%s] %s",
+                "%s #%s (ID: %s) sent to Telegram (%d/%d): [%s] %s",
+                mode_str,
                 draft_resp.get("id"),
                 draft_resp.get("public_id"),
                 submitted_count,
@@ -201,10 +225,24 @@ def run_pipeline() -> int:
             logger.exception("Error processing article '%s': %s", title_en, exc)
             continue
 
+    # Generate 30-minute Live News Facts tied to the latest breaking stories
+    try:
+        fact_sources = latest_for_facts or [
+            {"category": "World", "title": a["title_en"], "summary": a.get("excerpt_en", "")[:300]}
+            for a in articles[:8]
+        ]
+        facts = gemini.generate_news_facts(fact_sources)
+        if facts:
+            facts_resp = worker.save_facts(facts)
+            logger.info("Updated %d live news facts on Home Page.", facts_resp.get("count", len(facts)))
+    except Exception as exc:
+        logger.warning("Live news facts update skipped due to error: %s", exc)
+
     logger.info(
-        "Pipeline run complete | submitted=%d | existing=%d | irrelevant=%d | dup_topic=%d | failed=%d",
+        "Pipeline complete | submitted=%d | existing=%d | no_img=%d | irrelevant=%d | dup=%d | failed=%d",
         submitted_count,
         skipped_existing,
+        skipped_no_image,
         skipped_irrelevant,
         skipped_duplicate_topic,
         failed_count,

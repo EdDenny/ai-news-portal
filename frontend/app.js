@@ -1,13 +1,17 @@
 /**
- * Update News Myanmar — Minimalist iOS News Portal App (v3)
- * - Full UI Bilingual Switcher (Burmese / English)
- * - iOS Light / Dark Mode
- * - Multi-Select 8 Categories + Date Picker + Sort (Newest / Oldest) via Clean Filter Sheet
- * - Featured Hero Card + 3-Column Responsive Editorial Grid
- * - Single-Active HTML5 Audio + Speed Controls (0.75x - 1.5x)
+ * Update News Myanmar — Minimalist iOS 18 News Portal App (v4)
+ * - Audio completely removed
+ * - 30-Minute Live News-Related Quick Facts Banner on Home Page
+ * - Full Dynamic SEO (Document title, OG/Twitter meta, Canonical URL, NewsArticle JSON-LD, ?article=ID deep links)
+ * - Per-Article View Count Tracking (session-deduplicated POST /api/news/:public_id/view)
+ * - Bulletproof image loading with referrerpolicy="no-referrer" + editorial fallback
+ * - Bilingual UI (Burmese / English), Light/Dark Mode, Multi-Select 8 Categories, Date Filter & Sort
  */
 
 const API_BASE_URL = "https://ai-news-portal-api.www-goodguys.workers.dev";
+const DEFAULT_SITE_TITLE = "Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများ";
+const DEFAULT_SITE_DESC =
+  "Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နိုင်ငံရေး၊ စီးပွားရေး၊ နည်းပညာ၊ သိပ္ပံနှင့် ကျန်းမာရေး နောက်ဆုံးရသတင်းများ။";
 
 const FALLBACK_IMAGE_URI =
   "data:image/svg+xml;charset=UTF-8," +
@@ -56,9 +60,10 @@ const I18N = {
     apply: "အတည်ပြုရန်",
     clearAll: "အားလုံးပြန်ဖျက်ရန်",
     readMore: "အပြည့်အစုံ ဖတ်ရန်",
-    listenAudio: "အသံဖြင့် နားဆင်ရန်",
-    audioPreparing: "အသံဖိုင် ပြင်ဆင်နေဆဲ...",
-    speedLabel: "အမြန်နှုန်း",
+    shareLink: "လင့်ခ်ကူးရန်",
+    copiedLink: "ကူးပြီးပါပြီ",
+    factsHeading: "နောက်ဆုံးရသတင်း ဗဟုသုတတိုများ",
+    factsUpdated: (timeStr) => `အပ်ဒိတ်: ${timeStr}`,
     emptyTitle: "သတင်းများ မတွေ့ရှိသေးပါ",
     emptySubtitle: "အခြားကဏ္ဍ သို့မဟုတ် ရက်စွဲကို ပြောင်းလဲကြည့်ပါ။",
     prevPage: "← ရှေ့စာမျက်နှာ",
@@ -89,9 +94,10 @@ const I18N = {
     apply: "Apply",
     clearAll: "Clear all",
     readMore: "Read full story",
-    listenAudio: "Listen to article",
-    audioPreparing: "Preparing audio...",
-    speedLabel: "Speed",
+    shareLink: "Copy link",
+    copiedLink: "Copied!",
+    factsHeading: "Live News Quick Facts",
+    factsUpdated: (timeStr) => `Updated ${timeStr}`,
     emptyTitle: "No articles found",
     emptySubtitle: "Try adjusting your selected categories, date, or search keyword.",
     prevPage: "← Previous",
@@ -118,10 +124,13 @@ const state = {
   totalPages: 1,
   articles: [],
   isLoading: false,
-  playbackRate: 1,
+  facts: [],
+  factsUpdatedAt: null,
+  factIndex: 0,
+  factsTimer: null,
+  activeArticle: null,
 };
 
-// Temporary state inside Filter Sheet before clicking Apply
 const draftFilter = {
   categories: new Set(),
   date: "",
@@ -148,6 +157,16 @@ const els = {
   activeFilterChips: document.getElementById("active-filter-chips"),
   resetFiltersBtn: document.getElementById("reset-filters-btn"),
   statusBanner: document.getElementById("status-banner"),
+  // Live Facts
+  factsSection: document.getElementById("facts-section"),
+  factsHeading: document.getElementById("facts-heading"),
+  factsCatPill: document.getElementById("facts-cat-pill"),
+  factsText: document.getElementById("facts-text"),
+  factsDots: document.getElementById("facts-dots"),
+  factsUpdatedLabel: document.getElementById("facts-updated-label"),
+  factsPrevBtn: document.getElementById("facts-prev-btn"),
+  factsNextBtn: document.getElementById("facts-next-btn"),
+  // Feed
   heroSlot: document.getElementById("hero-slot"),
   newsGrid: document.getElementById("news-grid"),
   emptyState: document.getElementById("empty-state"),
@@ -174,13 +193,12 @@ const els = {
   // Reader Modal
   modal: document.getElementById("article-modal"),
   modalCloseBtn: document.getElementById("modal-close-btn"),
+  modalShareBtn: document.getElementById("modal-share-btn"),
+  modalShareLabel: document.getElementById("modal-share-label"),
   modalScrollBody: document.getElementById("modal-scroll-body"),
   modalCategory: document.getElementById("modal-category"),
   modalPublicId: document.getElementById("modal-public-id"),
   modalImage: document.getElementById("modal-image"),
-  modalAudioWrapper: document.getElementById("modal-audio-wrapper"),
-  modalAudioLabel: document.getElementById("modal-audio-label"),
-  modalAudio: document.getElementById("modal-audio"),
   modalDate: document.getElementById("modal-date"),
   modalTitle: document.getElementById("modal-title"),
   modalContent: document.getElementById("modal-content"),
@@ -217,6 +235,82 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+/* ---------- Dynamic SEO Helpers ---------- */
+function setMetaContent(id, value) {
+  const node = document.getElementById(id);
+  if (node) node.setAttribute("content", value || "");
+}
+
+function updateSeoForHome() {
+  document.title = DEFAULT_SITE_TITLE;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) metaDesc.setAttribute("content", DEFAULT_SITE_DESC);
+  const canonical = document.getElementById("canonical-link");
+  if (canonical) canonical.setAttribute("href", window.location.origin + window.location.pathname);
+
+  setMetaContent("og-title", DEFAULT_SITE_TITLE);
+  setMetaContent("og-description", DEFAULT_SITE_DESC);
+  setMetaContent("tw-title", DEFAULT_SITE_TITLE);
+  setMetaContent("tw-description", DEFAULT_SITE_DESC);
+
+  const ld = document.getElementById("article-jsonld");
+  if (ld) ld.textContent = "";
+}
+
+function updateSeoForArticle(article) {
+  const pageTitle = `${article.title_mm} | Update News Myanmar`;
+  const desc = (article.summary_mm || "").slice(0, 160);
+  const shareUrl = `${window.location.origin}${window.location.pathname}?article=${encodeURIComponent(article.public_id || article.id)}`;
+
+  document.title = pageTitle;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) metaDesc.setAttribute("content", desc);
+  const canonical = document.getElementById("canonical-link");
+  if (canonical) canonical.setAttribute("href", shareUrl);
+
+  setMetaContent("og-title", pageTitle);
+  setMetaContent("og-description", desc);
+  setMetaContent("og-image", article.image_url || "");
+  setMetaContent("tw-title", pageTitle);
+  setMetaContent("tw-description", desc);
+  setMetaContent("tw-image", article.image_url || "");
+
+  const ld = document.getElementById("article-jsonld");
+  if (ld) {
+    ld.textContent = JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "NewsArticle",
+      headline: article.title_mm,
+      description: desc,
+      image: article.image_url ? [article.image_url] : undefined,
+      datePublished: article.published_at || article.created_at,
+      dateModified: article.published_at || article.created_at,
+      inLanguage: "my",
+      articleSection: article.category,
+      mainEntityOfPage: { "@type": "WebPage", "@id": shareUrl },
+      publisher: { "@type": "NewsMediaOrganization", name: "Update News Myanmar" },
+    });
+  }
+}
+
+/* ---------- Per-Article View Count Tracking (Admin Analytics) ---------- */
+function trackArticleView(article) {
+  const pubId = article.public_id || String(article.id || "");
+  if (!pubId) return;
+  const sessionKey = `unm_viewed_${pubId}`;
+  try {
+    if (sessionStorage.getItem(sessionKey)) return;
+    sessionStorage.setItem(sessionKey, "1");
+  } catch {
+    // Ignore storage restriction
+  }
+  fetch(`${API_BASE_URL}/api/news/${encodeURIComponent(pubId)}/view`, {
+    method: "POST",
+    keepalive: true,
+  }).catch(() => {});
+}
+
+/* ---------- Dates & Formatting ---------- */
 function renderHeaderDate() {
   const now = new Date();
   els.footerYear.textContent = String(now.getFullYear());
@@ -248,26 +342,90 @@ function formatPublishedTime(isoString) {
   const diffHrs = Math.floor(diffMins / 60);
   if (diffHrs < 24) return t("hoursAgo")(diffHrs);
 
-  return date.toLocaleDateString(state.lang === "en" ? "en-US" : "en-GB", {
-    day: "numeric",
+  return date.toLocaleDateString(state.lang === "en" ? "en-US" : "my-MM", {
     month: "short",
+    day: "numeric",
     year: "numeric",
   });
 }
 
+/* ---------- 30-Minute Live News Facts Banner ---------- */
+async function fetchLiveFacts() {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/facts`, { headers: { Accept: "application/json" } });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.facts) && data.facts.length > 0) {
+      state.facts = data.facts;
+      state.factsUpdatedAt = data.updated_at || null;
+      state.factIndex = 0;
+      renderFactsBanner();
+      startFactsAutoRotate();
+    } else {
+      els.factsSection.classList.add("hidden");
+    }
+  } catch {
+    els.factsSection.classList.add("hidden");
+  }
+}
+
+function renderFactsBanner() {
+  if (!state.facts.length) {
+    els.factsSection.classList.add("hidden");
+    return;
+  }
+  els.factsSection.classList.remove("hidden");
+  const current = state.facts[state.factIndex % state.facts.length];
+  const meta = CATEGORY_MAP[current.category] || CATEGORY_MAP.General;
+
+  els.factsHeading.textContent = t("factsHeading");
+  els.factsCatPill.textContent = catLabel(current.category);
+  els.factsCatPill.className = `ios-badge ${meta.cls} text-[10.5px] hidden sm:inline-flex`;
+
+  els.factsText.style.opacity = "0";
+  window.setTimeout(() => {
+    els.factsText.textContent = state.lang === "en" ? current.fact_en : current.fact_mm;
+    els.factsText.style.opacity = "1";
+  }, 120);
+
+  els.factsUpdatedLabel.textContent = state.factsUpdatedAt
+    ? t("factsUpdated")(formatPublishedTime(state.factsUpdatedAt))
+    : "";
+
+  els.factsDots.innerHTML = state.facts
+    .map(
+      (_, i) =>
+        `<button type="button" data-fact-idx="${i}" aria-label="Fact ${i + 1}" class="facts-dot ${i === state.factIndex ? "active" : ""}"></button>`
+    )
+    .join("");
+}
+
+function startFactsAutoRotate() {
+  if (state.factsTimer) clearInterval(state.factsTimer);
+  if (state.facts.length <= 1) return;
+  state.factsTimer = setInterval(() => {
+    state.factIndex = (state.factIndex + 1) % state.facts.length;
+    renderFactsBanner();
+  }, 9000);
+}
+
+/* ---------- Theme & Language ---------- */
 function syncThemeIcons() {
   const isDark = document.documentElement.classList.contains("dark");
   els.iconSun.classList.toggle("hidden", !isDark);
   els.iconMoon.classList.toggle("hidden", isDark);
 }
 
-function applyLanguageUI() {
-  document.documentElement.lang = state.lang;
-  els.langSwitcher.querySelectorAll(".ios-lang-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.lang === state.lang);
-  });
+function toggleTheme() {
+  const isDark = document.documentElement.classList.toggle("dark");
+  localStorage.setItem("unm_theme", isDark ? "dark" : "light");
+  syncThemeIcons();
+}
 
+function applyLanguageUI() {
+  document.documentElement.lang = state.lang === "en" ? "en" : "my";
   renderHeaderDate();
+
   els.searchDesktop.placeholder = t("searchPlaceholder");
   els.searchMobile.placeholder = t("searchPlaceholder");
   els.filterBtnLabel.textContent = t("filterBtn");
@@ -277,320 +435,70 @@ function applyLanguageUI() {
   els.prevPageBtn.textContent = t("prevPage");
   els.nextPageBtn.textContent = t("nextPage");
   els.footerTagline.textContent = t("footerTagline");
-  els.modalAudioLabel.textContent = t("listenAudio");
+  els.modalShareLabel.textContent = t("shareLink");
 
-  // Filter Sheet labels
   els.filterSheetTitle.textContent = t("filterSheetTitle");
   els.sortSectionLabel.textContent = t("sortLabel");
-  els.sortSegmented.querySelector('[data-sort="newest"]').textContent = t("sortNewest");
-  els.sortSegmented.querySelector('[data-sort="oldest"]').textContent = t("sortOldest");
   els.dateSectionLabel.textContent = t("dateLabel");
-  els.datePresets.querySelector('[data-date-preset="all"]').textContent = t("dateAll");
-  els.datePresets.querySelector('[data-date-preset="today"]').textContent = t("dateToday");
-  els.datePresets.querySelector('[data-date-preset="yesterday"]').textContent = t("dateYesterday");
   els.catSectionLabel.textContent = t("catLabel");
   els.catMultiselectHint.textContent = t("catHint");
   els.sheetResetBtn.textContent = t("reset");
   els.sheetApplyBtn.textContent = t("apply");
 
+  els.sortSegmented.querySelector('[data-sort="newest"]').textContent = t("sortNewest");
+  els.sortSegmented.querySelector('[data-sort="oldest"]').textContent = t("sortOldest");
+  els.datePresets.querySelector('[data-date-preset="all"]').textContent = t("dateAll");
+  els.datePresets.querySelector('[data-date-preset="today"]').textContent = t("dateToday");
+  els.datePresets.querySelector('[data-date-preset="yesterday"]').textContent = t("dateYesterday");
+
+  els.langSwitcher.querySelectorAll(".ios-lang-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === state.lang);
+  });
+
   renderCategoryBar();
-  renderActiveFiltersBar();
-  if (state.articles.length) {
-    renderArticles(state.articles);
-    renderPagination();
-  }
+  renderActiveFilterChips();
+  renderFactsBanner();
+  renderFeed();
 }
 
+/* ---------- Category Bar & Filter Chips ---------- */
 function renderCategoryBar() {
-  const isAll = state.selectedCategories.size === 0;
-  const allBtn = `<button type="button" data-category="All" class="ios-pill ${isAll ? "active" : ""}">${escapeHtml(t("all"))}</button>`;
-  const catBtns = CATEGORY_LIST.map((c) => {
-    const active = state.selectedCategories.has(c.key);
-    return `<button type="button" data-category="${c.key}" class="ios-pill ${active ? "active" : ""}">${escapeHtml(catLabel(c.key))}</button>`;
-  }).join("");
-  els.categoryBar.innerHTML = allBtn + catBtns;
+  const allActive = state.selectedCategories.size === 0;
+  let html = `<button type="button" data-cat="All" class="cat-pill ${allActive ? "active" : ""}">${escapeHtml(t("all"))}</button>`;
+  for (const cat of CATEGORY_LIST) {
+    const active = state.selectedCategories.has(cat.key);
+    html += `<button type="button" data-cat="${cat.key}" class="cat-pill ${active ? "active" : ""}">${escapeHtml(catLabel(cat.key))}</button>`;
+  }
+  els.categoryBar.innerHTML = html;
 }
 
-function renderActiveFiltersBar() {
+function renderActiveFilterChips() {
   const chips = [];
-  if (state.sort === "oldest") {
-    chips.push(`<span class="filter-chip">${escapeHtml(t("sortOldest"))}</span>`);
-  }
-  if (state.selectedDate) {
-    chips.push(`<span class="filter-chip">📅 ${escapeHtml(state.selectedDate)}</span>`);
-  }
+  if (state.sort === "oldest") chips.push(t("sortOldest"));
+  if (state.selectedDate) chips.push(state.selectedDate);
   if (state.selectedCategories.size > 1) {
-    state.selectedCategories.forEach((key) => {
-      chips.push(`<span class="filter-chip">${escapeHtml(catLabel(key))}</span>`);
-    });
+    chips.push([...state.selectedCategories].map(catLabel).join(" · "));
   }
+  if (state.search) chips.push(`"${state.search}"`);
 
-  const hasFilterBadge = Boolean(state.selectedDate || state.sort !== "newest" || state.selectedCategories.size > 0);
-  els.filterActiveBadge.classList.toggle("hidden", !hasFilterBadge);
+  const hasNonDefault = state.sort !== "newest" || Boolean(state.selectedDate) || state.selectedCategories.size > 0;
+  els.filterActiveBadge.classList.toggle("hidden", !hasNonDefault);
 
-  if (chips.length > 0) {
-    els.activeFilterChips.innerHTML = chips.join("");
-    els.activeFiltersBar.classList.remove("hidden");
-  } else {
+  if (chips.length === 0) {
     els.activeFiltersBar.classList.add("hidden");
-  }
-}
-
-function setGlobalPlaybackRate(rate) {
-  state.playbackRate = rate;
-  document.querySelectorAll("audio").forEach((a) => { a.playbackRate = rate; });
-  document.querySelectorAll("button[data-speed]").forEach((btn) => {
-    btn.classList.toggle("active", Number(btn.dataset.speed) === rate);
-  });
-}
-
-document.addEventListener(
-  "play",
-  (event) => {
-    const target = event.target;
-    if (target && target.tagName === "AUDIO") {
-      target.playbackRate = state.playbackRate;
-      document.querySelectorAll("audio").forEach((a) => {
-        if (a !== target && !a.paused) a.pause();
-      });
-    }
-  },
-  true
-);
-
-function buildSpeedButtonsHtml(activeRate) {
-  return [0.75, 1, 1.25, 1.5]
-    .map((spd) => `<button type="button" data-speed="${spd}" class="speed-btn ${spd === activeRate ? "active" : ""}">${spd}x</button>`)
-    .join("");
-}
-
-function buildAudioBlockHtml(article) {
-  if (article.audio_url) {
-    return `
-      <div class="mt-4 pt-3 ios-divider space-y-2" data-no-modal="true">
-        <audio controls preload="none" src="${escapeHtml(article.audio_url)}" class="custom-audio w-full"></audio>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] ios-text-secondary">${escapeHtml(t("speedLabel"))}</span>
-          <div class="ios-segmented inline-flex items-center p-0.5 rounded-[8px]">
-            ${buildSpeedButtonsHtml(state.playbackRate)}
-          </div>
-        </div>
-      </div>`;
-  }
-  return `
-    <div class="mt-4 pt-3 ios-divider flex items-center gap-2 text-[12px] ios-text-secondary">
-      <span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
-      <span>${escapeHtml(t("audioPreparing"))}</span>
-    </div>`;
-}
-
-function renderSkeletons(count = 6) {
-  els.heroSlot.classList.add("hidden");
-  els.emptyState.classList.add("hidden");
-  els.pagination.classList.add("hidden");
-  els.newsGrid.innerHTML = Array.from({ length: count })
-    .map(
-      () => `
-      <div class="news-card">
-        <div class="w-full aspect-video skeleton-box"></div>
-        <div class="p-5 space-y-3">
-          <div class="h-4 w-24 rounded-full skeleton-box"></div>
-          <div class="h-5 w-full rounded skeleton-box"></div>
-          <div class="h-5 w-3/4 rounded skeleton-box"></div>
-          <div class="h-12 w-full rounded skeleton-box"></div>
-        </div>
-      </div>`
-    )
-    .join("");
-}
-
-function renderArticles(articles) {
-  if (!articles.length) {
-    els.heroSlot.classList.add("hidden");
-    els.newsGrid.innerHTML = "";
-    els.emptyState.classList.remove("hidden");
-    els.pagination.classList.add("hidden");
     return;
   }
 
-  els.emptyState.classList.add("hidden");
-
-  // Show sleek Hero Featured Card on Page 1 when no search is active
-  const showHero = state.page === 1 && !state.search && articles.length >= 2;
-  let gridArticles = articles;
-
-  if (showHero) {
-    const hero = articles[0];
-    gridArticles = articles.slice(1);
-    const meta = CATEGORY_MAP[hero.category] || { cls: "badge-general" };
-    const imgSrc = hero.image_url ? escapeHtml(hero.image_url) : FALLBACK_IMAGE_URI;
-    const pubLabel = escapeHtml(formatPublishedTime(hero.published_at || hero.created_at));
-    const idLabel = hero.public_id ? `#${escapeHtml(hero.public_id)}` : "";
-
-    els.heroSlot.innerHTML = `
-      <article class="hero-card grid grid-cols-1 lg:grid-cols-12">
-        <div class="lg:col-span-7 aspect-video lg:aspect-auto ios-media-bg overflow-hidden cursor-pointer" data-open-article="${hero.id}">
-          <img
-            src="${imgSrc}"
-            alt="${escapeHtml(hero.title_mm)}"
-            onerror="this.onerror=null;this.src='${FALLBACK_IMAGE_URI}';"
-            class="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
-          />
-        </div>
-        <div class="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between gap-2 mb-3">
-              <div class="flex items-center gap-2">
-                <span class="badge ${meta.cls}">${escapeHtml(catLabel(hero.category))}</span>
-                <span class="text-[11px] font-semibold uppercase tracking-wider ios-accent-text">${escapeHtml(t("featuredLabel"))}</span>
-              </div>
-              <span class="text-[11px] font-mono ios-text-secondary">${idLabel}</span>
-            </div>
-            <h2 data-open-article="${hero.id}" class="text-[20px] sm:text-[23px] font-bold ios-text-primary burmese-heading cursor-pointer hover:opacity-80 transition mb-3">
-              ${escapeHtml(hero.title_mm)}
-            </h2>
-            <p class="text-[14.5px] ios-text-secondary burmese-clamp-3">${escapeHtml(hero.summary_mm)}</p>
-          </div>
-          <div>
-            ${buildAudioBlockHtml(hero)}
-            <div class="mt-4 flex items-center justify-between text-[12px]">
-              <time class="ios-text-secondary">${pubLabel}</time>
-              <button type="button" data-open-article="${hero.id}" class="font-semibold ios-accent-text hover:opacity-80">
-                ${escapeHtml(t("readMore"))} →
-              </button>
-            </div>
-          </div>
-        </div>
-      </article>`;
-    els.heroSlot.classList.remove("hidden");
-  } else {
-    els.heroSlot.classList.add("hidden");
-  }
-
-  els.newsGrid.innerHTML = gridArticles
-    .map((article) => {
-      const meta = CATEGORY_MAP[article.category] || { cls: "badge-general" };
-      const imgSrc = article.image_url ? escapeHtml(article.image_url) : FALLBACK_IMAGE_URI;
-      const pubLabel = escapeHtml(formatPublishedTime(article.published_at || article.created_at));
-      const idLabel = article.public_id ? `#${escapeHtml(article.public_id)}` : "";
-
-      return `
-        <article class="news-card group" data-article-id="${article.id}">
-          <div class="aspect-video ios-media-bg overflow-hidden cursor-pointer" data-open-article="${article.id}">
-            <img
-              src="${imgSrc}"
-              alt="${escapeHtml(article.title_mm)}"
-              loading="lazy"
-              onerror="this.onerror=null;this.src='${FALLBACK_IMAGE_URI}';"
-              class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-            />
-          </div>
-          <div class="p-5 flex-1 flex flex-col">
-            <div class="flex items-center justify-between gap-2 mb-2.5">
-              <span class="badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
-              <span class="text-[11px] font-mono ios-text-secondary">${idLabel}</span>
-            </div>
-            <h2 data-open-article="${article.id}" class="text-[16.5px] font-semibold ios-text-primary group-hover:opacity-80 transition cursor-pointer burmese-clamp-2 mb-2">
-              ${escapeHtml(article.title_mm)}
-            </h2>
-            <p class="text-[13.5px] ios-text-secondary burmese-clamp-3 flex-1">
-              ${escapeHtml(article.summary_mm)}
-            </p>
-            ${buildAudioBlockHtml(article)}
-            <div class="mt-3.5 flex items-center justify-between text-[12px]">
-              <time class="ios-text-secondary">${pubLabel}</time>
-              <button type="button" data-open-article="${article.id}" class="font-semibold ios-accent-text hover:opacity-80">
-                ${escapeHtml(t("readMore"))} →
-              </button>
-            </div>
-          </div>
-        </article>`;
-    })
-    .join("");
+  els.activeFilterChips.innerHTML = chips.map((c) => `<span class="active-chip">${escapeHtml(c)}</span>`).join("");
+  els.activeFiltersBar.classList.remove("hidden");
 }
 
-function renderPagination() {
-  if (state.totalPages <= 1) {
-    els.pagination.classList.add("hidden");
-    return;
-  }
-  els.pagination.classList.remove("hidden");
-  els.pageIndicator.textContent = t("pageLabel")(state.page, state.totalPages);
-  els.prevPageBtn.disabled = state.page <= 1;
-  els.nextPageBtn.disabled = state.page >= state.totalPages;
-}
-
-async function loadNews() {
-  state.isLoading = true;
-  els.statusBanner.classList.add("hidden");
-  renderSkeletons(6);
-
-  const params = new URLSearchParams({
-    page: String(state.page),
-    limit: String(state.limit),
-    sort: state.sort,
-  });
-
-  if (state.selectedCategories.size > 0) {
-    const arr = Array.from(state.selectedCategories);
-    params.set("categories", arr.join(","));
-    if (arr.length === 1) params.set("category", arr[0]);
-  }
-  if (state.selectedDate) {
-    params.set("date", state.selectedDate);
-  }
-  if (state.search) {
-    params.set("search", state.search);
-  }
-
-  try {
-    const response = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/news?${params.toString()}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-
-    state.articles = Array.isArray(data.articles) ? data.articles : [];
-    state.total = Number(data.total || 0);
-    state.page = Number(data.page || 1);
-    state.totalPages = Number(data.totalPages || 1);
-
-    renderArticles(state.articles);
-    renderPagination();
-  } catch (err) {
-    console.error("Failed to load news:", err);
-    els.newsGrid.innerHTML = "";
-    els.statusBanner.textContent = t("errorLoad");
-    els.statusBanner.classList.remove("hidden");
-  } finally {
-    state.isLoading = false;
-  }
-}
-
-/* Filter Sheet Logic */
-function syncFilterSheetUI() {
-  els.sortSegmented.querySelectorAll(".ios-seg-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.sort === draftFilter.sort);
-  });
-
-  els.datePicker.value = draftFilter.date;
-  let preset = "";
-  if (!draftFilter.date) preset = "all";
-  else if (draftFilter.date === getMyanmarDateString(0)) preset = "today";
-  else if (draftFilter.date === getMyanmarDateString(-1)) preset = "yesterday";
-
-  els.datePresets.querySelectorAll(".ios-seg-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.datePreset === preset);
-  });
-
-  els.sheetCategories.innerHTML = CATEGORY_LIST.map((c) => {
-    const active = draftFilter.categories.has(c.key);
-    return `<button type="button" data-sheet-cat="${c.key}" class="sheet-pill ${active ? "active" : ""}">${escapeHtml(catLabel(c.key))}</button>`;
-  }).join("");
-}
-
+/* ---------- Filter Sheet ---------- */
 function openFilterSheet() {
   draftFilter.categories = new Set(state.selectedCategories);
   draftFilter.date = state.selectedDate;
   draftFilter.sort = state.sort;
+
   syncFilterSheetUI();
   els.filterModal.classList.remove("hidden");
   els.filterModal.classList.add("flex");
@@ -603,23 +511,180 @@ function closeFilterSheet() {
   document.body.style.overflow = "";
 }
 
-/* Reader Modal */
-async function openArticleModal(articleId) {
-  let article = state.articles.find((a) => Number(a.id) === Number(articleId));
-  if (!article) {
-    try {
-      const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/news/${articleId}`);
-      if (res.ok) article = await res.json();
-    } catch {}
-  }
-  if (!article) return;
+function syncFilterSheetUI() {
+  els.sortSegmented.querySelectorAll(".ios-seg-option").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.sort === draftFilter.sort);
+  });
 
-  const meta = CATEGORY_MAP[article.category] || { cls: "badge-general" };
-  els.modalCategory.className = `badge ${meta.cls}`;
+  const today = getMyanmarDateString(0);
+  const yesterday = getMyanmarDateString(-1);
+  els.datePicker.value = draftFilter.date;
+  els.datePresets.querySelectorAll(".ios-preset-btn").forEach((btn) => {
+    const preset = btn.dataset.datePreset;
+    const isMatch =
+      (preset === "all" && !draftFilter.date) ||
+      (preset === "today" && draftFilter.date === today) ||
+      (preset === "yesterday" && draftFilter.date === yesterday);
+    btn.classList.toggle("active", isMatch);
+  });
+
+  const allSelected = draftFilter.categories.size === 0;
+  let html = `<button type="button" data-sheet-cat="All" class="sheet-cat-pill ${allSelected ? "active" : ""}">${escapeHtml(t("all"))}</button>`;
+  for (const cat of CATEGORY_LIST) {
+    const active = draftFilter.categories.has(cat.key);
+    html += `<button type="button" data-sheet-cat="${cat.key}" class="sheet-cat-pill ${active ? "active" : ""}">${escapeHtml(catLabel(cat.key))}</button>`;
+  }
+  els.sheetCategories.innerHTML = html;
+}
+
+/* ---------- Skeleton & Feed Rendering ---------- */
+function renderSkeletons() {
+  els.heroSlot.classList.add("hidden");
+  els.emptyState.classList.add("hidden");
+  els.pagination.classList.add("hidden");
+
+  els.newsGrid.innerHTML = Array.from({ length: 6 })
+    .map(
+      () => `
+      <div class="ios-card rounded-[20px] overflow-hidden">
+        <div class="aspect-video skeleton-pulse"></div>
+        <div class="p-5 space-y-3">
+          <div class="h-3 w-20 rounded-full skeleton-pulse"></div>
+          <div class="h-5 w-11/12 rounded-lg skeleton-pulse"></div>
+          <div class="h-4 w-full rounded-lg skeleton-pulse"></div>
+          <div class="h-4 w-2/3 rounded-lg skeleton-pulse"></div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+function buildHeroCard(article) {
+  const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
+  const imgSrc = article.image_url ? escapeHtml(article.image_url) : FALLBACK_IMAGE_URI;
+  const timeStr = formatPublishedTime(article.published_at || article.created_at);
+  const pubId = article.public_id || "";
+
+  return `
+    <article
+      data-article-id="${article.id}"
+      class="ios-card ios-card-hover rounded-[24px] overflow-hidden grid grid-cols-1 lg:grid-cols-12 cursor-pointer"
+    >
+      <div class="lg:col-span-7 aspect-video lg:aspect-auto lg:min-h-[340px] bg-black/5 dark:bg-white/5 overflow-hidden">
+        <img
+          src="${imgSrc}"
+          alt="${escapeHtml(article.title_mm)}"
+          referrerpolicy="no-referrer"
+          fetchpriority="high"
+          onerror="this.onerror=null;this.src='${FALLBACK_IMAGE_URI}';"
+          class="w-full h-full object-cover"
+        />
+      </div>
+      <div class="lg:col-span-5 p-6 sm:p-7 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <span class="ios-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
+            <span class="text-[11.5px] font-medium ios-accent-text">${escapeHtml(t("featuredLabel"))}</span>
+          </div>
+          <h2 class="text-[20px] sm:text-[23px] font-bold leading-[1.45] ios-text-primary mb-3">
+            ${escapeHtml(article.title_mm)}
+          </h2>
+          <p class="text-[14px] leading-[1.8] ios-text-secondary line-clamp-3">
+            ${escapeHtml(article.summary_mm)}
+          </p>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] ios-text-secondary">
+          <time datetime="${escapeHtml(article.published_at || article.created_at || "")}">${escapeHtml(timeStr)}</time>
+          <span class="font-mono opacity-75">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
+        </div>
+      </div>
+    </article>`;
+}
+
+function buildGridCard(article) {
+  const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
+  const imgSrc = article.image_url ? escapeHtml(article.image_url) : FALLBACK_IMAGE_URI;
+  const timeStr = formatPublishedTime(article.published_at || article.created_at);
+  const pubId = article.public_id || "";
+
+  return `
+    <article
+      data-article-id="${article.id}"
+      class="ios-card ios-card-hover rounded-[20px] overflow-hidden flex flex-col cursor-pointer"
+    >
+      <div class="aspect-video w-full bg-black/5 dark:bg-white/5 overflow-hidden">
+        <img
+          src="${imgSrc}"
+          alt="${escapeHtml(article.title_mm)}"
+          loading="lazy"
+          referrerpolicy="no-referrer"
+          onerror="this.onerror=null;this.src='${FALLBACK_IMAGE_URI}';"
+          class="w-full h-full object-cover"
+        />
+      </div>
+      <div class="p-5 flex-1 flex flex-col">
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <span class="ios-badge ${meta.cls}">${escapeHtml(catLabel(article.category))}</span>
+          <span class="text-[11px] font-mono ios-text-secondary opacity-70">${pubId ? `#${escapeHtml(pubId)}` : ""}</span>
+        </div>
+        <h3 class="text-[16.5px] font-bold leading-[1.5] ios-text-primary line-clamp-2 mb-2">
+          ${escapeHtml(article.title_mm)}
+        </h3>
+        <p class="text-[13.5px] leading-[1.75] ios-text-secondary line-clamp-3 mb-4 flex-1">
+          ${escapeHtml(article.summary_mm)}
+        </p>
+        <div class="pt-3 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-[12px] ios-text-secondary">
+          <time datetime="${escapeHtml(article.published_at || article.created_at || "")}">${escapeHtml(timeStr)}</time>
+          <span class="ios-accent-text font-medium">${escapeHtml(t("readMore"))} →</span>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderFeed() {
+  if (state.isLoading) return;
+
+  if (!state.articles.length) {
+    els.heroSlot.classList.add("hidden");
+    els.heroSlot.innerHTML = "";
+    els.newsGrid.innerHTML = "";
+    els.emptyState.classList.remove("hidden");
+    els.pagination.classList.add("hidden");
+    return;
+  }
+
+  els.emptyState.classList.add("hidden");
+
+  const showHero = state.page === 1 && !state.search && state.articles.length >= 2;
+  if (showHero) {
+    els.heroSlot.innerHTML = buildHeroCard(state.articles[0]);
+    els.heroSlot.classList.remove("hidden");
+    els.newsGrid.innerHTML = state.articles.slice(1).map(buildGridCard).join("");
+  } else {
+    els.heroSlot.classList.add("hidden");
+    els.heroSlot.innerHTML = "";
+    els.newsGrid.innerHTML = state.articles.map(buildGridCard).join("");
+  }
+
+  if (state.totalPages > 1) {
+    els.pagination.classList.remove("hidden");
+    els.pageIndicator.textContent = t("pageLabel")(state.page, state.totalPages);
+    els.prevPageBtn.disabled = state.page <= 1;
+    els.nextPageBtn.disabled = state.page >= state.totalPages;
+  } else {
+    els.pagination.classList.add("hidden");
+  }
+}
+
+/* ---------- Article Reader Modal & Deep Linking ---------- */
+function openArticleModal(article, pushHistory = true) {
+  state.activeArticle = article;
+  const meta = CATEGORY_MAP[article.category] || CATEGORY_MAP.General;
+
   els.modalCategory.textContent = catLabel(article.category);
-  els.modalPublicId.textContent = article.public_id ? `ID: #${article.public_id}` : "";
-  els.modalDate.textContent = formatPublishedTime(article.published_at || article.created_at);
-  els.modalTitle.textContent = article.title_mm || "";
+  els.modalCategory.className = `ios-badge ${meta.cls}`;
+  els.modalPublicId.textContent = article.public_id ? `#${article.public_id}` : "";
 
   els.modalImage.src = article.image_url || FALLBACK_IMAGE_URI;
   els.modalImage.alt = article.title_mm || "";
@@ -628,209 +693,338 @@ async function openArticleModal(articleId) {
     els.modalImage.src = FALLBACK_IMAGE_URI;
   };
 
-  if (article.audio_url) {
-    els.modalAudioWrapper.classList.remove("hidden");
-    els.modalAudio.src = article.audio_url;
-    els.modalAudio.playbackRate = state.playbackRate;
-  } else {
-    els.modalAudioWrapper.classList.add("hidden");
-    els.modalAudio.pause();
-    els.modalAudio.removeAttribute("src");
-  }
+  els.modalDate.textContent = formatPublishedTime(article.published_at || article.created_at);
+  els.modalDate.setAttribute("datetime", article.published_at || article.created_at || "");
+  els.modalTitle.textContent = article.title_mm;
+  els.modalShareLabel.textContent = t("shareLink");
 
-  const paragraphs = String(article.content_mm || article.summary_mm || "")
+  const paragraphs = (article.content_mm || article.summary_mm || "")
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
-
-  els.modalContent.innerHTML = paragraphs
-    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br />")}</p>`)
-    .join("");
+  els.modalContent.innerHTML = paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("");
 
   els.modalScrollBody.scrollTop = 0;
   els.modal.classList.remove("hidden");
   els.modal.classList.add("flex");
   document.body.style.overflow = "hidden";
+
+  updateSeoForArticle(article);
+  trackArticleView(article);
+
+  if (pushHistory && article.public_id) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("article", article.public_id);
+    window.history.pushState({ articleId: article.public_id }, "", url.toString());
+  }
 }
 
-function closeArticleModal() {
-  els.modalAudio.pause();
+function closeArticleModal(pushHistory = true) {
+  state.activeArticle = null;
   els.modal.classList.add("hidden");
   els.modal.classList.remove("flex");
   document.body.style.overflow = "";
+  updateSeoForHome();
+
+  if (pushHistory) {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("article")) {
+      url.searchParams.delete("article");
+      window.history.pushState({}, "", url.pathname + url.search);
+    }
+  }
 }
 
-function setupEventListeners() {
-  // Theme toggle
-  els.themeToggleBtn.addEventListener("click", () => {
-    const isDark = document.documentElement.classList.toggle("dark");
-    localStorage.setItem("unm_theme", isDark ? "dark" : "light");
-    syncThemeIcons();
-  });
+async function openArticleFromUrlIfPresent() {
+  const params = new URLSearchParams(window.location.search);
+  const articleParam = (params.get("article") || "").trim();
+  if (!articleParam) return;
 
-  // Language switcher
-  els.langSwitcher.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-lang]");
-    if (!btn || btn.dataset.lang === state.lang) return;
-    state.lang = btn.dataset.lang;
-    localStorage.setItem("unm_lang", state.lang);
-    applyLanguageUI();
-  });
+  const localMatch = state.articles.find(
+    (a) => String(a.public_id) === articleParam || String(a.id) === articleParam
+  );
+  if (localMatch) {
+    openArticleModal(localMatch, false);
+    return;
+  }
 
-  // Mobile search toggle
-  els.mobileSearchToggle.addEventListener("click", () => {
-    els.mobileSearchBar.classList.toggle("hidden");
-    if (!els.mobileSearchBar.classList.contains("hidden")) {
-      els.searchMobile.focus();
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/news/${encodeURIComponent(articleParam)}`);
+    if (!res.ok) return;
+    const article = await res.json();
+    if (article && article.title_mm) {
+      openArticleModal(article, false);
     }
+  } catch {
+    // Ignore invalid deep link
+  }
+}
+
+/* ---------- Fetch News ---------- */
+async function fetchNews() {
+  state.isLoading = true;
+  els.statusBanner.classList.add("hidden");
+  renderSkeletons();
+
+  const params = new URLSearchParams({
+    page: String(state.page),
+    limit: String(state.limit),
+    sort: state.sort,
   });
 
-  // Synced debounced search
-  let searchTimer = null;
-  const onSearchInput = (val) => {
+  if (state.selectedCategories.size > 0) {
+    params.set("categories", [...state.selectedCategories].join(","));
+  }
+  if (state.selectedDate) params.set("date", state.selectedDate);
+  if (state.search) params.set("search", state.search);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/news?${params.toString()}`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+
+    state.articles = Array.isArray(data.articles) ? data.articles : [];
+    state.total = Number(data.total || 0);
+    state.totalPages = Math.max(1, Number(data.totalPages || 1));
+  } catch (err) {
+    console.error("Failed to fetch news:", err);
+    state.articles = [];
+    els.statusBanner.textContent = t("errorLoad");
+    els.statusBanner.classList.remove("hidden");
+  } finally {
+    state.isLoading = false;
+    renderFeed();
+  }
+}
+
+function resetAllFilters() {
+  state.selectedCategories.clear();
+  state.selectedDate = "";
+  state.sort = "newest";
+  state.search = "";
+  state.page = 1;
+  els.searchDesktop.value = "";
+  els.searchMobile.value = "";
+  renderCategoryBar();
+  renderActiveFilterChips();
+  fetchNews();
+}
+
+/* ---------- Event Listeners ---------- */
+els.themeToggleBtn.addEventListener("click", toggleTheme);
+
+els.langSwitcher.addEventListener("click", (e) => {
+  const btn = e.target.closest(".ios-lang-btn");
+  if (!btn) return;
+  const nextLang = btn.dataset.lang;
+  if (nextLang && nextLang !== state.lang) {
+    state.lang = nextLang;
+    localStorage.setItem("unm_lang", nextLang);
+    applyLanguageUI();
+  }
+});
+
+els.mobileSearchToggle.addEventListener("click", () => {
+  els.mobileSearchBar.classList.toggle("hidden");
+  if (!els.mobileSearchBar.classList.contains("hidden")) {
+    els.searchMobile.focus();
+  }
+});
+
+let searchDebounce = null;
+function onSearchInput(val) {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => {
+    state.search = val.trim();
     els.searchDesktop.value = val;
     els.searchMobile.value = val;
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      state.search = val.trim();
-      state.page = 1;
-      loadNews();
-    }, 350);
-  };
-  els.searchDesktop.addEventListener("input", (e) => onSearchInput(e.target.value));
-  els.searchMobile.addEventListener("input", (e) => onSearchInput(e.target.value));
-
-  // Top category bar (supports multi-select!)
-  els.categoryBar.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-category]");
-    if (!btn) return;
-    const key = btn.dataset.category;
-    if (key === "All") {
-      state.selectedCategories.clear();
-    } else if (state.selectedCategories.has(key)) {
-      state.selectedCategories.delete(key);
-    } else {
-      state.selectedCategories.add(key);
-    }
     state.page = 1;
-    renderCategoryBar();
-    renderActiveFiltersBar();
-    loadNews();
-  });
+    renderActiveFilterChips();
+    fetchNews();
+  }, 320);
+}
+els.searchDesktop.addEventListener("input", (e) => onSearchInput(e.target.value));
+els.searchMobile.addEventListener("input", (e) => onSearchInput(e.target.value));
 
-  // Clear all filters
-  els.resetFiltersBtn.addEventListener("click", () => {
+els.categoryBar.addEventListener("click", (e) => {
+  const btn = e.target.closest(".cat-pill");
+  if (!btn) return;
+  const key = btn.dataset.cat;
+  if (key === "All") {
     state.selectedCategories.clear();
-    state.selectedDate = "";
-    state.sort = "newest";
-    state.page = 1;
-    renderCategoryBar();
-    renderActiveFiltersBar();
-    loadNews();
-  });
+  } else if (state.selectedCategories.has(key)) {
+    state.selectedCategories.delete(key);
+  } else {
+    state.selectedCategories.add(key);
+  }
+  state.page = 1;
+  renderCategoryBar();
+  renderActiveFilterChips();
+  fetchNews();
+});
 
-  // Filter Sheet controls
-  els.filterSheetBtn.addEventListener("click", openFilterSheet);
-  els.filterCloseBtn.addEventListener("click", closeFilterSheet);
-  els.filterModal.addEventListener("click", (e) => {
-    if (e.target === els.filterModal) closeFilterSheet();
-  });
+els.resetFiltersBtn.addEventListener("click", resetAllFilters);
 
-  els.sortSegmented.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-sort]");
-    if (!btn) return;
-    draftFilter.sort = btn.dataset.sort;
-    syncFilterSheetUI();
-  });
+// Live Facts Controls
+els.factsPrevBtn.addEventListener("click", () => {
+  if (!state.facts.length) return;
+  state.factIndex = (state.factIndex - 1 + state.facts.length) % state.facts.length;
+  renderFactsBanner();
+  startFactsAutoRotate();
+});
+els.factsNextBtn.addEventListener("click", () => {
+  if (!state.facts.length) return;
+  state.factIndex = (state.factIndex + 1) % state.facts.length;
+  renderFactsBanner();
+  startFactsAutoRotate();
+});
+els.factsDots.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-fact-idx]");
+  if (!btn) return;
+  state.factIndex = Number(btn.dataset.factIdx);
+  renderFactsBanner();
+  startFactsAutoRotate();
+});
+els.factsSection.addEventListener("mouseenter", () => {
+  if (state.factsTimer) clearInterval(state.factsTimer);
+});
+els.factsSection.addEventListener("mouseleave", startFactsAutoRotate);
 
-  els.datePresets.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-date-preset]");
-    if (!btn) return;
-    const p = btn.dataset.datePreset;
-    if (p === "all") draftFilter.date = "";
-    else if (p === "today") draftFilter.date = getMyanmarDateString(0);
-    else if (p === "yesterday") draftFilter.date = getMyanmarDateString(-1);
-    syncFilterSheetUI();
-  });
+// Filter Sheet Events
+els.filterSheetBtn.addEventListener("click", openFilterSheet);
+els.filterCloseBtn.addEventListener("click", closeFilterSheet);
+els.filterModal.addEventListener("click", (e) => {
+  if (e.target === els.filterModal) closeFilterSheet();
+});
 
-  els.datePicker.addEventListener("change", (e) => {
-    draftFilter.date = e.target.value;
-    syncFilterSheetUI();
-  });
+els.sortSegmented.addEventListener("click", (e) => {
+  const btn = e.target.closest(".ios-seg-option");
+  if (!btn) return;
+  draftFilter.sort = btn.dataset.sort;
+  syncFilterSheetUI();
+});
 
-  els.sheetCategories.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-sheet-cat]");
-    if (!btn) return;
-    const key = btn.dataset.sheetCat;
-    if (draftFilter.categories.has(key)) draftFilter.categories.delete(key);
-    else draftFilter.categories.add(key);
-    syncFilterSheetUI();
-  });
+els.datePresets.addEventListener("click", (e) => {
+  const btn = e.target.closest(".ios-preset-btn");
+  if (!btn) return;
+  const preset = btn.dataset.datePreset;
+  if (preset === "all") draftFilter.date = "";
+  else if (preset === "today") draftFilter.date = getMyanmarDateString(0);
+  else if (preset === "yesterday") draftFilter.date = getMyanmarDateString(-1);
+  syncFilterSheetUI();
+});
 
-  els.sheetResetBtn.addEventListener("click", () => {
+els.datePicker.addEventListener("change", (e) => {
+  draftFilter.date = e.target.value;
+  syncFilterSheetUI();
+});
+
+els.sheetCategories.addEventListener("click", (e) => {
+  const btn = e.target.closest(".sheet-cat-pill");
+  if (!btn) return;
+  const key = btn.dataset.sheetCat;
+  if (key === "All") {
     draftFilter.categories.clear();
-    draftFilter.date = "";
-    draftFilter.sort = "newest";
-    syncFilterSheetUI();
-  });
+  } else if (draftFilter.categories.has(key)) {
+    draftFilter.categories.delete(key);
+  } else {
+    draftFilter.categories.add(key);
+  }
+  syncFilterSheetUI();
+});
 
-  els.sheetApplyBtn.addEventListener("click", () => {
-    state.selectedCategories = new Set(draftFilter.categories);
-    state.selectedDate = draftFilter.date;
-    state.sort = draftFilter.sort;
-    state.page = 1;
-    closeFilterSheet();
-    renderCategoryBar();
-    renderActiveFiltersBar();
-    loadNews();
-  });
+els.sheetResetBtn.addEventListener("click", () => {
+  draftFilter.categories.clear();
+  draftFilter.date = "";
+  draftFilter.sort = "newest";
+  syncFilterSheetUI();
+});
 
-  // Pagination
-  els.prevPageBtn.addEventListener("click", () => {
-    if (state.page > 1 && !state.isLoading) {
-      state.page -= 1;
-      loadNews();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  });
-  els.nextPageBtn.addEventListener("click", () => {
-    if (state.page < state.totalPages && !state.isLoading) {
-      state.page += 1;
-      loadNews();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  });
+els.sheetApplyBtn.addEventListener("click", () => {
+  state.selectedCategories = new Set(draftFilter.categories);
+  state.selectedDate = draftFilter.date;
+  state.sort = draftFilter.sort;
+  state.page = 1;
+  closeFilterSheet();
+  renderCategoryBar();
+  renderActiveFilterChips();
+  fetchNews();
+});
 
-  // Audio speed buttons + open article triggers
-  document.addEventListener("click", (e) => {
-    const speedBtn = e.target.closest("button[data-speed]");
-    if (speedBtn) {
-      const rate = Number(speedBtn.dataset.speed);
-      if (Number.isFinite(rate) && rate > 0) setGlobalPlaybackRate(rate);
+// Article Card Click -> Open Modal
+function handleCardClick(e) {
+  const card = e.target.closest("article[data-article-id]");
+  if (!card) return;
+  const id = Number(card.dataset.articleId);
+  const article = state.articles.find((a) => a.id === id);
+  if (article) openArticleModal(article, true);
+}
+els.heroSlot.addEventListener("click", handleCardClick);
+els.newsGrid.addEventListener("click", handleCardClick);
+
+// Share Link Button
+els.modalShareBtn.addEventListener("click", async () => {
+  if (!state.activeArticle) return;
+  const shareUrl = `${window.location.origin}${window.location.pathname}?article=${encodeURIComponent(
+    state.activeArticle.public_id || state.activeArticle.id
+  )}`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: state.activeArticle.title_mm, url: shareUrl });
       return;
     }
+    await navigator.clipboard.writeText(shareUrl);
+    els.modalShareLabel.textContent = t("copiedLink");
+    setTimeout(() => {
+      els.modalShareLabel.textContent = t("shareLink");
+    }, 1800);
+  } catch {
+    // Fallback ignored
+  }
+});
 
-    if (e.target.closest("audio")) return;
-    const trigger = e.target.closest("[data-open-article]");
-    if (trigger) {
-      openArticleModal(Number(trigger.dataset.openArticle));
-    }
-  });
+// Modal Close & Browser Back Button
+els.modalCloseBtn.addEventListener("click", () => closeArticleModal(true));
+els.modal.addEventListener("click", (e) => {
+  if (e.target === els.modal) closeArticleModal(true);
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!els.modal.classList.contains("hidden")) closeArticleModal(true);
+    if (!els.filterModal.classList.contains("hidden")) closeFilterSheet();
+  }
+});
+window.addEventListener("popstate", () => {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.get("article") && !els.modal.classList.contains("hidden")) {
+    closeArticleModal(false);
+  } else if (params.get("article")) {
+    openArticleFromUrlIfPresent();
+  }
+});
 
-  els.modalCloseBtn.addEventListener("click", closeArticleModal);
-  els.modal.addEventListener("click", (e) => {
-    if (e.target === els.modal) closeArticleModal();
-  });
+// Pagination
+els.prevPageBtn.addEventListener("click", () => {
+  if (state.page > 1) {
+    state.page -= 1;
+    fetchNews();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+});
+els.nextPageBtn.addEventListener("click", () => {
+  if (state.page < state.totalPages) {
+    state.page += 1;
+    fetchNews();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+});
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (!els.modal.classList.contains("hidden")) closeArticleModal();
-      if (!els.filterModal.classList.contains("hidden")) closeFilterSheet();
-    }
-  });
-}
-
+// Initialize App
 syncThemeIcons();
 applyLanguageUI();
-setupEventListeners();
-loadNews();
+fetchLiveFacts();
+fetchNews().then(() => {
+  openArticleFromUrlIfPresent();
+});

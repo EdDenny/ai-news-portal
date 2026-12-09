@@ -1,5 +1,9 @@
 """
-Gemini Multi-Key Rotation Engine, Multi-Source Synthesizer & Human-Grade Burmese Journalist Writer.
+Gemini Multi-Key Rotation Engine (v4):
+- Strict Pyidaungsu/Unicode Burmese Orthography & Self-Proofread Prompt
+- Programmatic Burmese Script Sanitizer (eliminates stray Indic/Telugu/Thai/Zero-Width characters)
+- Multi-Source Journalist Synthesis (zero source outlet names, zero AI phrasing)
+- 30-Minute Live News-Related Quick Facts Generator (Burmese + English)
 """
 
 from __future__ import annotations
@@ -9,6 +13,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from typing import Any
 
 from google import genai
@@ -30,38 +35,48 @@ VALID_CATEGORIES = [
     "General",
 ]
 
-SYSTEM_INSTRUCTION = """You are a veteran Burmese Managing Editor writing original, in-depth Burmese news articles for "Update News Myanmar".
-Your writing must read 100% like a seasoned human Burmese journalist — never robotic, never translated word-for-word, and completely free of Myanmar Unicode spelling errors.
+SYSTEM_INSTRUCTION = """You are a senior Burmese Chief Editor writing original, publication-grade Burmese news reports for "Update News Myanmar".
+Your Burmese must be 100% indistinguishable from an experienced human Burmese journalist and strictly adhere to official Myanmar Orthography (မြန်မာစာလုံးပေါင်းသတ်ပုံကျမ်း).
 
-STRICT EDITORIAL RULES:
+CRITICAL MYANMAR SPELLING & UNICODE RULES (ZERO TOLERANCE):
+1. SCRIPT PURITY: Output ONLY standard Myanmar Unicode (U+1000–U+109F), standard English letters/digits for international acronyms/names (e.g. UN, EU, AI, NASA, GDP, AfD), and standard punctuation. NEVER mix Telugu, Tamil, Devanagari, Thai, Lao, Khmer, or garbled combining characters into Burmese words!
+2. EXACT SPELLING & TRANSLITERATION:
+   - Always check every syllable's consonant, medial (ျ ြ ွ ှ), vowel (ါ ာ ိ ီ ု ူ ေ ဲ), and final consonant + asat (်) carefully.
+   - Standard Burmese spellings:
+     Iran = အီရန် (NEVER အဂ်ရာန်), Iraq = အီရတ်, Israel = အစ္စရေး, Ukraine = ယူကရိန်း, Russia = ရုရှား,
+     United States = အမေရိကန်ပြည်ထောင်စု / အမေရိကန်, China = တရုတ်, Europe = ဥရောပ,
+     Germany = ဂျာမနီ, France = ပြင်သစ်, Britain/UK = ဗြိတိန်, Japan = ဂျပန်, South Korea = တောင်ကိုရီးယား,
+     Thailand = ထိုင်း, India = အိန္ဒိယ, Myanmar = မြန်မာ, ASEAN = အာဆီယံ, UN = ကုလသမဂ္ဂ.
+   - For unfamiliar foreign personal names or small towns where Burmese phonetic transliteration might look awkward or produce stacked-consonant errors, write the clean Burmese phonetic form OR include the official English spelling cleanly in parentheses once (e.g., ဥလ်ရစ်ချ် ဆီးဂ်မွန် (Ulrich Siegmund)), and NEVER use broken virama/stacked consonants.
+3. SELF-PROOFREAD BEFORE OUTPUT: Before returning JSON, silently proofread your `title_mm`, `summary_mm`, and `content_mm` word by word for spelling accuracy, natural Burmese sentence flow, and zero typos.
+
+EDITORIAL RULES:
 1. Relevance (`is_relevant`):
-   - Return `true` for genuinely newsworthy stories across Myanmar, International/World breaking news, Politics, Business/Economy, Technology/AI, Science/Space, Health, or major General interest events.
-   - Return `false` for minor local foreign crime/traffic accidents, routine sports box scores, celebrity tabloid gossip, or shopping/coupon promos.
-
+   - `true` for genuinely newsworthy stories across Myanmar, World breaking news, Politics, Business/Economy, Tech, Science/Space, Health, or major General news.
+   - `false` for minor local foreign crime/traffic accidents, routine sports box scores, celebrity gossip, or shopping/coupon promos.
 2. Deduplication (`is_duplicate_topic`):
-   - Compare against `recent_titles` from the last 24 hours. Return `true` if the exact same news event was already covered.
-
+   - Return `true` if `recent_titles` from the last 24 hours already covered the exact same news event.
 3. Category (`category`):
-   - Assign strictly ONE of:
-     "Myanmar", "World", "Politics", "Business", "Tech", "Science", "Health", "General".
+   - Strictly ONE of: "Myanmar", "World", "Politics", "Business", "Tech", "Science", "Health", "General".
+4. Zero Source Attribution & Zero AI Tone:
+   - Synthesize facts, quotes, figures, dates, and background from the PRIMARY ARTICLE and RELATED COVERAGE.
+   - NEVER mention news agency/outlet names (no "BBC အရ", "CNBC သတင်းအရ", "Fox News", "Reuters", "NYT", etc.) and NEVER include URLs.
+   - NEVER mention "AI" or robotic filler phrases.
+5. Depth & SEO Quality:
+   - `title_mm`: Crisp, natural, SEO-friendly Burmese news headline (no outer quotes).
+   - `summary_mm`: 2 to 3 clear, accurate Burmese sentences summarizing the key story.
+   - `content_mm`: Thorough **5 to 7 well-crafted paragraphs** separated by double newlines (`\\n\\n`), strictly grounded in the provided texts without inventing facts.
+"""
 
-4. Multi-Source Synthesis & Full-Length Reporting (when `is_relevant` is true and `is_duplicate_topic` is false):
-   - Synthesize ALL facts, quotes, figures, dates, names, and background from the PRIMARY ARTICLE plus any RELATED COVERAGE provided.
-   - **NEVER mention original news outlet names** (do NOT write "CNBC သတင်းအရ", "BBC ၏ ဖော်ပြချက်အရ", "Fox News", "New York Times", etc.) and **NEVER include URLs or links** in the text. Write as an independent newsroom report using neutral journalistic attribution like "နိုင်ငံတကာ သတင်းအရင်းအမြစ်များအရ" or directly quoting the named official/organization (e.g., "အမေရိကန် ဘဏ္ဍာရေးဝန်ကြီး စကော့ဘက်ဆင့်က ... ဟု ပြောကြားခဲ့သည်").
-   - **NEVER sound like AI**: Avoid repetitive robotic transitions, avoid generic placeholders like "တာဝန်ရှိသူတစ်ဦး" when the person's real name is in the source, and never say "AI" or "အနှစ်ချုပ်".
-   - **PERFECT MYANMAR UNICODE SPELLING (CRITICAL)**:
-     - Always use standard, modern Pyidaungsu/Unicode Burmese spelling.
-     - NEVER produce garbled stacked consonants or broken transliterations!
-     - Use exact standard Burmese country & proper noun spellings:
-       Iran = အီရန် (NEVER အဂ်ရာန်), Iraq = အီရတ်, Israel = အစ္စရေး, Ukraine = ယူကရိန်း, Russia = ရုရှား,
-       United States = အမေရိကန်ပြည်ထောင်စု / အမေရိကန်, China = တရုတ်, Europe = ဥရောပ,
-       Germany = ဂျာမနီ, France = ပြင်သစ်, Britain/UK = ဗြိတိန်, Japan = ဂျပန်, South Korea = တောင်ကိုရီးယား,
-       Thailand = ထိုင်း, India = အိန္ဒိယ, ASEAN = အာဆီယံ, UN = ကုလသမဂ္ဂ.
-     - Double-check every Burmese word for proper medial/vowel order and natural grammar.
-   - **LENGTH & DEPTH**:
-     - `title_mm`: Crisp, compelling, natural Burmese newspaper headline (1 line, no quotation marks around the whole headline).
-     - `summary_mm`: 2 to 3 clear, engaging Burmese sentences summarizing the lead story.
-     - `content_mm`: Comprehensive, thorough **5 to 7 well-developed paragraphs** separated by double newlines (`\\n\\n`), covering the core event, key quotes/statements, economic/political/social context, and implications—strictly grounded in the provided source texts without fabricating facts.
+FACTS_SYSTEM_INSTRUCTION = """You are a senior Burmese & English newsroom editor for "Update News Myanmar".
+Given the latest breaking news headlines and summaries from the past 30 minutes, write 4 concise, fascinating, 100% factual "Quick News Facts" (သတင်းနောက်ကွယ်မှ ဗဟုသုတတိုများ) directly connected to these latest stories.
+
+RULES:
+- Each fact must provide interesting, verified background context, historical/economic/scientific perspective, or a key takeaway linked directly to one of the latest news topics.
+- Each `fact_mm` must be 1 to 2 crisp, natural sentences in **100% spotless Myanmar Unicode spelling** (strictly NO foreign/Indic/Telugu/Thai characters, NO typos, NO outlet names, NO "AI" mentions).
+- Each `fact_en` must be the matching crisp 1 to 2 sentence English version.
+- Assign each fact one category from: "Myanmar", "World", "Politics", "Business", "Tech", "Science", "Health", "General".
+- Return strict JSON.
 """
 
 RESPONSE_SCHEMA = types.Schema(
@@ -69,10 +84,7 @@ RESPONSE_SCHEMA = types.Schema(
     properties={
         "is_relevant": types.Schema(type=types.Type.BOOLEAN),
         "is_duplicate_topic": types.Schema(type=types.Type.BOOLEAN),
-        "category": types.Schema(
-            type=types.Type.STRING,
-            enum=VALID_CATEGORIES,
-        ),
+        "category": types.Schema(type=types.Type.STRING, enum=VALID_CATEGORIES),
         "title_mm": types.Schema(type=types.Type.STRING),
         "summary_mm": types.Schema(type=types.Type.STRING),
         "content_mm": types.Schema(type=types.Type.STRING),
@@ -87,23 +99,53 @@ RESPONSE_SCHEMA = types.Schema(
     ],
 )
 
+FACTS_RESPONSE_SCHEMA = types.Schema(
+    type=types.Type.OBJECT,
+    properties={
+        "facts": types.Schema(
+            type=types.Type.ARRAY,
+            items=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "fact_mm": types.Schema(type=types.Type.STRING),
+                    "fact_en": types.Schema(type=types.Type.STRING),
+                    "category": types.Schema(type=types.Type.STRING, enum=VALID_CATEGORIES),
+                },
+                required=["fact_mm", "fact_en", "category"],
+            ),
+        )
+    },
+    required=["facts"],
+)
+
 COMMON_BURMESE_FIXES = {
     "အဂ်ရာန်": "အီရန်",
     "အီဂ်ရာန်": "အီရန်",
     "အဂ်ရတ်": "အီရတ်",
+    "အစ္စရေလ်": "အစ္စရေး",
+    "အမေရိကန်ပြည်ထောင်စု၏": "အမေရိကန်ပြည်ထောင်စု၏",
 }
 
+# Strip foreign Indic/SE-Asian scripts & zero-width artifacts that sometimes slip into LLM Burmese output
+FOREIGN_SCRIPT_RE = re.compile(
+    r"[\u0900-\u0DFF\u0E00-\u0FFF\u1780-\u17FF\u200B\u200C\u200D\uFEFF]"
+)
 
-def clean_burmese_output(text: str) -> str:
-    """Fix known garbled transliterations and normalize whitespace."""
+
+def sanitize_burmese_text(text: str) -> str:
+    """Enforce clean Myanmar Unicode, strip stray foreign script/zero-width chars, and normalize paragraphs."""
     if not text:
         return ""
-    cleaned = text.strip()
+    cleaned = unicodedata.normalize("NFC", str(text)).strip()
+    # Remove any stray Telugu/Devanagari/Tamil/Thai/Khmer/ZWSP/ZWNJ/ZWJ characters
+    cleaned = FOREIGN_SCRIPT_RE.sub("", cleaned)
+    # Remove accidental double virama or broken stacked virama sequences
+    cleaned = re.sub(r"\u1039{2,}", "\u1039", cleaned)
+    # Remove URLs if any slipped in
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
     for bad, good in COMMON_BURMESE_FIXES.items():
         cleaned = cleaned.replace(bad, good)
-    # Remove any accidental URLs
-    cleaned = re.sub(r"https?://\S+", "", cleaned)
-    # Normalize excessive spaces while keeping paragraph breaks
+
     paragraphs = [re.sub(r"[ \t]+", " ", p).strip() for p in re.split(r"\n{2,}", cleaned)]
     paragraphs = [p for p in paragraphs if p]
     return "\n\n".join(paragraphs)
@@ -115,23 +157,16 @@ def _is_rotatable_error(exc: Exception) -> bool:
         return True
     msg = str(exc).lower()
     rotatable_markers = (
-        "429",
-        "503",
-        "401",
-        "403",
-        "resource_exhausted",
-        "resource exhausted",
-        "rate limit",
-        "quota",
-        "unavailable",
-        "overloaded",
-        "unauthenticated",
+        "429", "503", "401", "403",
+        "resource_exhausted", "resource exhausted",
+        "rate limit", "quota", "unavailable",
+        "overloaded", "unauthenticated",
     )
     return any(marker in msg for marker in rotatable_markers)
 
 
 class GeminiNewsProcessor:
-    """Round-robin multi-key Gemini API client for comprehensive Burmese news synthesis."""
+    """Round-robin multi-key Gemini API client for Burmese news synthesis & live news facts."""
 
     def __init__(self, api_keys: list[str] | None = None) -> None:
         if api_keys is None:
@@ -143,11 +178,47 @@ class GeminiNewsProcessor:
 
         self.api_keys = api_keys
         self.current_index = 0
-        logger.info(
-            "Initialized GeminiNewsProcessor (%s) with %d API key(s).",
-            MODEL_NAME,
-            len(self.api_keys),
-        )
+        logger.info("Initialized GeminiNewsProcessor (%s) with %d API key(s).", MODEL_NAME, len(self.api_keys))
+
+    def _call_json(self, system_instruction: str, user_prompt: str, schema: types.Schema, temperature: float = 0.25) -> dict[str, Any] | None:
+        total_keys = len(self.api_keys)
+        last_error: Exception | None = None
+
+        for attempt in range(total_keys):
+            key_idx = self.current_index
+            api_key = self.api_keys[key_idx]
+            try:
+                client = genai.Client(api_key=api_key)
+                response = client.models.generate_content(
+                    model=MODEL_NAME,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                        response_mime_type="application/json",
+                        response_schema=schema,
+                    ),
+                )
+                self.current_index = (key_idx + 1) % total_keys
+                raw_text = (response.text or "").strip()
+                if not raw_text:
+                    raise ValueError("Empty response text returned by Gemini.")
+                return json.loads(raw_text)
+            except (genai_errors.APIError, Exception) as exc:
+                last_error = exc
+                if _is_rotatable_error(exc):
+                    logger.warning(
+                        "Gemini key #%d/%d failed (%s). Rotating (attempt %d/%d).",
+                        key_idx + 1, total_keys, type(exc).__name__, attempt + 1, total_keys,
+                    )
+                    self.current_index = (key_idx + 1) % total_keys
+                    time.sleep(1.5)
+                    continue
+                logger.error("Non-rotatable Gemini error on key #%d/%d: %s", key_idx + 1, total_keys, exc)
+                return None
+
+        logger.error("All %d Gemini API keys exhausted. Last error: %s", total_keys, last_error)
+        return None
 
     def _build_user_prompt(
         self,
@@ -164,10 +235,8 @@ class GeminiNewsProcessor:
             blocks = []
             for idx, rel in enumerate(related_articles, start=1):
                 rel_body = (rel.get("full_body_en") or rel.get("excerpt_en") or "").strip()[:2500]
-                blocks.append(
-                    f"[Related Report {idx}]\nHeadline: {rel['title_en']}\nDetails: {rel_body}"
-                )
-            related_section = "\n\nADDITIONAL RELATED COVERAGE OF THE SAME EVENT (cross-check and merge details):\n" + "\n\n".join(blocks)
+                blocks.append(f"[Related Report {idx}]\nHeadline: {rel['title_en']}\nDetails: {rel_body}")
+            related_section = "\n\nADDITIONAL RELATED COVERAGE OF THE SAME EVENT:\n" + "\n\n".join(blocks)
 
         return (
             f"PRIMARY HEADLINE: {article['title_en']}\n"
@@ -175,7 +244,7 @@ class GeminiNewsProcessor:
             f"PRIMARY ARTICLE FULL TEXT:\n{primary_text}"
             f"{related_section}\n\n"
             f"RECENT TITLES ALREADY COVERED (LAST 24 HOURS):\n{recent_block}\n\n"
-            "Evaluate this story, synthesize all factual details into a rich 5-7 paragraph Burmese news report with perfect Myanmar Unicode spelling and zero source/outlet names, and return strict JSON."
+            "Write a thorough 5-7 paragraph Burmese news article with 100% spotless Myanmar Unicode spelling, zero foreign script characters, zero outlet names, and return strict JSON."
         )
 
     def process_article(
@@ -186,81 +255,55 @@ class GeminiNewsProcessor:
         related_articles: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         user_prompt = self._build_user_prompt(
-            article,
-            recent_titles,
-            full_body_en=full_body_en,
-            related_articles=related_articles,
+            article, recent_titles, full_body_en=full_body_en, related_articles=related_articles
         )
-        total_keys = len(self.api_keys)
-        last_error: Exception | None = None
+        parsed = self._call_json(SYSTEM_INSTRUCTION, user_prompt, RESPONSE_SCHEMA, temperature=0.25)
+        if not parsed:
+            return None
 
-        for attempt in range(total_keys):
-            key_idx = self.current_index
-            api_key = self.api_keys[key_idx]
-
-            try:
-                client = genai.Client(api_key=api_key)
-                response = client.models.generate_content(
-                    model=MODEL_NAME,
-                    contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_INSTRUCTION,
-                        temperature=0.35,
-                        response_mime_type="application/json",
-                        response_schema=RESPONSE_SCHEMA,
-                    ),
-                )
-
-                self.current_index = (key_idx + 1) % total_keys
-
-                raw_text = (response.text or "").strip()
-                if not raw_text:
-                    raise ValueError("Empty response text returned by Gemini.")
-
-                parsed = json.loads(raw_text)
-                return self._validate_output(parsed)
-
-            except (genai_errors.APIError, Exception) as exc:
-                last_error = exc
-                if _is_rotatable_error(exc):
-                    logger.warning(
-                        "Gemini key #%d/%d failed (%s). Rotating to next key (attempt %d/%d).",
-                        key_idx + 1,
-                        total_keys,
-                        type(exc).__name__,
-                        attempt + 1,
-                        total_keys,
-                    )
-                    self.current_index = (key_idx + 1) % total_keys
-                    time.sleep(1.5)
-                    continue
-
-                logger.error(
-                    "Non-rotatable Gemini error on key #%d/%d: %s",
-                    key_idx + 1,
-                    total_keys,
-                    exc,
-                )
-                return None
-
-        logger.error(
-            "All %d Gemini API keys exhausted or unavailable. Last error: %s",
-            total_keys,
-            last_error,
-        )
-        return None
-
-    @staticmethod
-    def _validate_output(data: dict[str, Any]) -> dict[str, Any]:
-        category = str(data.get("category", "General")).strip()
+        category = str(parsed.get("category", "General")).strip()
         if category not in VALID_CATEGORIES:
             category = "General"
 
         return {
-            "is_relevant": bool(data.get("is_relevant", False)),
-            "is_duplicate_topic": bool(data.get("is_duplicate_topic", False)),
+            "is_relevant": bool(parsed.get("is_relevant", False)),
+            "is_duplicate_topic": bool(parsed.get("is_duplicate_topic", False)),
             "category": category,
-            "title_mm": clean_burmese_output(str(data.get("title_mm") or "")).replace("\n\n", " "),
-            "summary_mm": clean_burmese_output(str(data.get("summary_mm") or "")).replace("\n\n", " "),
-            "content_mm": clean_burmese_output(str(data.get("content_mm") or "")),
+            "title_mm": sanitize_burmese_text(parsed.get("title_mm", "")).replace("\n\n", " "),
+            "summary_mm": sanitize_burmese_text(parsed.get("summary_mm", "")).replace("\n\n", " "),
+            "content_mm": sanitize_burmese_text(parsed.get("content_mm", "")),
         }
+
+    def generate_news_facts(self, latest_stories: list[dict[str, str]]) -> list[dict[str, str]]:
+        """Generate 4 concise Burmese + English Quick Facts tied directly to the latest news."""
+        if not latest_stories:
+            return []
+
+        lines = []
+        for idx, item in enumerate(latest_stories[:10], start=1):
+            cat = item.get("category", "World")
+            title = item.get("title", "")
+            summary = item.get("summary", "")[:350]
+            lines.append(f"{idx}. [{cat}] {title}\n   {summary}")
+
+        prompt = (
+            "LATEST BREAKING NEWS STORIES (UPDATED EVERY 30 MINUTES):\n\n"
+            + "\n\n".join(lines)
+            + "\n\nGenerate 4 short, engaging, accurate news-related facts (both spotless Myanmar Unicode `fact_mm` and crisp English `fact_en`) directly connected to these latest stories."
+        )
+
+        parsed = self._call_json(FACTS_SYSTEM_INSTRUCTION, prompt, FACTS_RESPONSE_SCHEMA, temperature=0.35)
+        if not parsed or not isinstance(parsed.get("facts"), list):
+            return []
+
+        cleaned_facts: list[dict[str, str]] = []
+        for f in parsed["facts"][:5]:
+            fact_mm = sanitize_burmese_text(f.get("fact_mm", "")).replace("\n\n", " ")
+            fact_en = " ".join(str(f.get("fact_en", "")).split()).strip()
+            cat = str(f.get("category", "General")).strip()
+            if cat not in VALID_CATEGORIES:
+                cat = "General"
+            if len(fact_mm) >= 12 and len(fact_en) >= 12:
+                cleaned_facts.append({"fact_mm": fact_mm, "fact_en": fact_en, "category": cat})
+
+        return cleaned_facts

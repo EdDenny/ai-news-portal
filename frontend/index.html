@@ -3,8 +3,62 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Update News Myanmar</title>
-  <meta name="description" content="Update News Myanmar — Daily Myanmar and international news with audio." />
+  <title>Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများ</title>
+  <meta
+    name="description"
+    content="Update News Myanmar — နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နိုင်ငံရေး၊ စီးပွားရေး၊ နည်းပညာ၊ သိပ္ပံနှင့် ကျန်းမာရေး နောက်ဆုံးရသတင်းများနှင့် သတင်းနောက်ကွယ်မှ ဗဟုသုတတိုများ။"
+  />
+  <meta
+    name="keywords"
+    content="Update News Myanmar, Myanmar News, မြန်မာသတင်း, နိုင်ငံတကာသတင်း, နောက်ဆုံးရသတင်း, Breaking News Myanmar, World News Burmese"
+  />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <link id="canonical-link" rel="canonical" href="./" />
+
+  <!-- Open Graph / Social SEO -->
+  <meta property="og:site_name" content="Update News Myanmar" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="my_MM" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta id="og-title" property="og:title" content="Update News Myanmar — နေ့စဉ် နောက်ဆုံးရသတင်းများ" />
+  <meta
+    id="og-description"
+    property="og:description"
+    content="နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နိုင်ငံရေး၊ စီးပွားရေး၊ နည်းပညာ၊ သိပ္ပံနှင့် ကျန်းမာရေး နောက်ဆုံးရသတင်းများ။"
+  />
+  <meta id="og-image" property="og:image" content="" />
+
+  <!-- Twitter Card SEO -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta id="tw-title" name="twitter:title" content="Update News Myanmar — နေ့စဉ် နောက်ဆုံးရသတင်းများ" />
+  <meta
+    id="tw-description"
+    name="twitter:description"
+    content="နေ့စဉ် မြန်မာနှင့် နိုင်ငံတကာ နောက်ဆုံးရသတင်းများနှင့် သတင်းနောက်ကွယ်မှ ဗဟုသုတတိုများ။"
+  />
+  <meta id="tw-image" name="twitter:image" content="" />
+
+  <!-- RSS Feed Discovery for Search Engines & Google Discover -->
+  <link
+    rel="alternate"
+    type="application/rss+xml"
+    title="Update News Myanmar RSS Feed"
+    href="https://ai-news-portal-api.www-goodguys.workers.dev/rss.xml"
+  />
+
+  <!-- Structured Data (WebSite + NewsMediaOrganization) -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "NewsMediaOrganization",
+      "name": "Update News Myanmar",
+      "description": "Daily Myanmar and International News Portal in Burmese",
+      "inLanguage": "my"
+    }
+  </script>
+  <script id="article-jsonld" type="application/ld+json"></script>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -40,11 +94,11 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body class="ios-body antialiased min-h-screen flex flex-col">
-  <!-- Ultra-Clean Apple News / iOS Top Navigation Bar -->
+  <!-- Clean Apple News / iOS 18 Top Navigation Bar -->
   <header class="ios-header sticky top-0 z-40">
     <div class="max-w-6xl mx-auto px-4 sm:px-6">
       <div class="h-16 flex items-center justify-between gap-3">
-        <!-- Left: Minimal Brand -->
+        <!-- Brand -->
         <a href="./" class="flex items-center gap-2.5 min-w-0">
           <span class="ios-logo-dot w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 text-white font-bold text-[15px] tracking-tighter">
             U
@@ -57,9 +111,8 @@
           </div>
         </a>
 
-        <!-- Right: Clean Compact Controls -->
+        <!-- Compact Controls -->
         <div class="flex items-center gap-2 shrink-0">
-          <!-- Search Toggle (Mobile) / Compact Search (Desktop) -->
           <div class="relative hidden md:block w-56 lg:w-64">
             <svg class="pointer-events-none w-4 h-4 ios-text-secondary absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -134,12 +187,12 @@
         </div>
       </div>
 
-      <!-- Single Minimal Category Bar (Multi-Select Supported) -->
+      <!-- Multi-Select Category Bar -->
       <nav class="pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="category-bar" aria-label="Categories"></nav>
     </div>
   </header>
 
-  <!-- Active Filter Chips Summary (Only shown when Date/Sort/Multi-Category is active) -->
+  <!-- Active Filter Chips Summary -->
   <div id="active-filters-bar" class="hidden max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4">
     <div class="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
       <div id="active-filter-chips" class="flex flex-wrap items-center gap-1.5"></div>
@@ -148,13 +201,43 @@
   </div>
 
   <!-- Main Editorial Feed -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7">
     <div id="status-banner" class="hidden mb-6 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500"></div>
 
-    <!-- Hero Featured Article (Page 1 Default) -->
+    <!-- 30-Minute Live News-Related Quick Facts Banner -->
+    <section id="facts-section" aria-label="Live News Facts" class="hidden mb-6">
+      <div class="ios-facts-card rounded-[20px] p-4 sm:p-5">
+        <div class="flex items-center justify-between gap-3 mb-2.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="facts-live-dot shrink-0"></span>
+            <span id="facts-heading" class="text-[12px] font-semibold uppercase tracking-wide ios-accent-text truncate"></span>
+            <span id="facts-cat-pill" class="ios-badge text-[10.5px] hidden sm:inline-flex"></span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="facts-prev-btn" type="button" aria-label="Previous fact" class="ios-ctrl-btn w-7 h-7 rounded-full flex items-center justify-center">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <button id="facts-next-btn" type="button" aria-label="Next fact" class="ios-ctrl-btn w-7 h-7 rounded-full flex items-center justify-center">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p id="facts-text" class="text-[14px] sm:text-[14.5px] leading-[1.75] ios-text-primary font-medium transition-opacity duration-300"></p>
+        <div class="mt-3 flex items-center justify-between gap-2">
+          <div id="facts-dots" class="flex items-center gap-1.5"></div>
+          <span id="facts-updated-label" class="text-[11px] ios-text-secondary"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hero Featured Article -->
     <section id="hero-slot" class="mb-7 hidden"></section>
 
-    <!-- Clean 3-Column Editorial Grid -->
+    <!-- 3-Column Editorial Grid -->
     <section id="news-grid" aria-live="polite" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></section>
 
     <!-- Empty State -->
@@ -168,7 +251,7 @@
       <p id="empty-subtitle" class="text-[13.5px] ios-text-secondary mt-1"></p>
     </div>
 
-    <!-- Minimal Pagination -->
+    <!-- Pagination -->
     <nav id="pagination" aria-label="Pagination" class="hidden mt-10 flex items-center justify-center gap-3">
       <button id="prev-page-btn" type="button" class="ios-ctrl-btn px-4 py-2 rounded-full text-[13px] font-medium disabled:opacity-40 disabled:cursor-not-allowed"></button>
       <span id="page-indicator" class="text-[13px] ios-text-secondary px-2"></span>
@@ -179,7 +262,15 @@
   <footer class="ios-footer py-6 mt-10">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] ios-text-secondary">
       <p>© <span id="footer-year"></span> Update News Myanmar</p>
-      <p id="footer-tagline"></p>
+      <div class="flex items-center gap-4">
+        <p id="footer-tagline"></p>
+        <a
+          href="https://ai-news-portal-api.www-goodguys.workers.dev/rss.xml"
+          target="_blank"
+          rel="noopener"
+          class="ios-accent-text hover:opacity-80 font-medium"
+        >RSS</a>
+      </div>
     </div>
   </footer>
 
@@ -196,27 +287,24 @@
       </div>
 
       <div class="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
-        <!-- Sort Order -->
         <div>
           <label id="sort-section-label" class="block text-[12px] font-semibold uppercase tracking-wider ios-text-secondary mb-2"></label>
-          <div id="sort-segmented" class="ios-segmented grid grid-cols-2 p-1 rounded-[12px]">
-            <button type="button" data-sort="newest" class="ios-seg-btn active"></button>
-            <button type="button" data-sort="oldest" class="ios-seg-btn"></button>
+          <div class="ios-segmented grid grid-cols-2 p-1 rounded-xl" id="sort-segmented">
+            <button type="button" data-sort="newest" class="ios-seg-option active"></button>
+            <button type="button" data-sort="oldest" class="ios-seg-option"></button>
           </div>
         </div>
 
-        <!-- Date Filter -->
         <div>
           <label id="date-section-label" class="block text-[12px] font-semibold uppercase tracking-wider ios-text-secondary mb-2"></label>
-          <div id="date-presets" class="ios-segmented grid grid-cols-3 p-1 rounded-[12px] mb-2.5">
-            <button type="button" data-date-preset="all" class="ios-seg-btn active"></button>
-            <button type="button" data-date-preset="today" class="ios-seg-btn"></button>
-            <button type="button" data-date-preset="yesterday" class="ios-seg-btn"></button>
+          <div class="grid grid-cols-3 gap-2 mb-2.5" id="date-presets">
+            <button type="button" data-date-preset="all" class="ios-preset-btn active"></button>
+            <button type="button" data-date-preset="today" class="ios-preset-btn"></button>
+            <button type="button" data-date-preset="yesterday" class="ios-preset-btn"></button>
           </div>
-          <input id="date-picker" type="date" class="ios-date-field w-full rounded-[12px] px-3.5 py-2.5 text-[14px]" />
+          <input id="date-picker" type="date" class="ios-input w-full rounded-xl px-3.5 py-2.5 text-[13.5px]" />
         </div>
 
-        <!-- Multi-Select Categories -->
         <div>
           <div class="flex items-center justify-between mb-2">
             <label id="cat-section-label" class="block text-[12px] font-semibold uppercase tracking-wider ios-text-secondary"></label>
@@ -226,61 +314,54 @@
         </div>
       </div>
 
-      <div class="ios-sheet-footer px-5 py-3.5 flex items-center justify-between gap-3">
-        <button id="sheet-reset-btn" type="button" class="text-[13.5px] font-medium ios-text-secondary hover:opacity-80"></button>
-        <button id="sheet-apply-btn" type="button" class="ios-primary-btn px-6 py-2 rounded-full text-[13.5px] font-semibold text-white"></button>
+      <div class="ios-sheet-footer flex items-center gap-2.5 px-5 py-4">
+        <button id="sheet-reset-btn" type="button" class="ios-ctrl-btn flex-1 py-2.5 rounded-xl text-[14px] font-medium"></button>
+        <button id="sheet-apply-btn" type="button" class="ios-primary-btn flex-1 py-2.5 rounded-xl text-[14px] font-semibold"></button>
       </div>
     </div>
   </div>
 
-  <!-- iOS Reader Sheet Modal -->
-  <div id="article-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center sm:p-6 bg-black/60 backdrop-blur-md">
-    <div id="modal-panel" class="ios-sheet relative w-full max-w-3xl max-h-[92vh] sm:rounded-[24px] rounded-t-[24px] shadow-2xl overflow-hidden flex flex-col">
-      <div class="ios-sheet-header flex items-center justify-between gap-3 px-5 py-3.5">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <span id="modal-category" class="badge"></span>
+  <!-- Clean Full Article Reader Modal (No Audio) -->
+  <div id="article-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center sm:p-5 bg-black/55 backdrop-blur-sm">
+    <div class="ios-sheet relative w-full max-w-2xl max-h-[92vh] sm:rounded-[26px] rounded-t-[26px] overflow-hidden flex flex-col shadow-2xl">
+      <div class="ios-sheet-header flex items-center justify-between gap-3 px-5 py-3.5 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="modal-category" class="ios-badge"></span>
           <span id="modal-public-id" class="text-[12px] font-mono ios-text-secondary"></span>
         </div>
-        <button id="modal-close-btn" type="button" aria-label="Close" class="ios-ctrl-btn w-8 h-8 rounded-full flex items-center justify-center">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            id="modal-share-btn"
+            type="button"
+            class="ios-ctrl-btn h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-[12px] font-medium"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+            </svg>
+            <span id="modal-share-label"></span>
+          </button>
+          <button id="modal-close-btn" type="button" aria-label="Close" class="ios-ctrl-btn w-8 h-8 rounded-full flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <div id="modal-scroll-body" class="overflow-y-auto flex-1">
-        <div class="w-full aspect-video ios-media-bg overflow-hidden">
-          <img id="modal-image" src="" alt="" class="w-full h-full object-cover" />
+      <article id="modal-scroll-body" class="overflow-y-auto">
+        <div class="w-full aspect-video bg-black/5 dark:bg-white/5 overflow-hidden">
+          <img id="modal-image" src="" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />
         </div>
 
-        <!-- Sticky Audio Bar + Speed -->
-        <div id="modal-audio-wrapper" class="ios-audio-bar sticky top-0 z-10 px-5 sm:px-8 py-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div class="flex items-center gap-1.5 text-[12.5px] font-semibold ios-accent-text">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-              </svg>
-              <span id="modal-audio-label"></span>
-            </div>
-            <div class="ios-segmented inline-flex items-center p-0.5 rounded-[8px]" id="modal-speed-controls">
-              <button type="button" data-speed="0.75" class="speed-btn">0.75x</button>
-              <button type="button" data-speed="1" class="speed-btn active">1x</button>
-              <button type="button" data-speed="1.25" class="speed-btn">1.25x</button>
-              <button type="button" data-speed="1.5" class="speed-btn">1.5x</button>
-            </div>
-          </div>
-          <audio id="modal-audio" controls preload="metadata" class="custom-audio w-full"></audio>
+        <div class="p-5 sm:p-7">
+          <time id="modal-date" class="block text-[12.5px] ios-text-secondary mb-2.5"></time>
+          <h2 id="modal-title" class="text-[21px] sm:text-[25px] font-bold leading-[1.45] ios-text-primary mb-5"></h2>
+          <div id="modal-content" class="space-y-4 text-[15.5px] leading-[1.95] ios-text-body"></div>
         </div>
-
-        <article class="px-5 sm:px-8 py-6">
-          <p id="modal-date" class="text-[12.5px] ios-text-secondary mb-2.5"></p>
-          <h2 id="modal-title" class="text-[20px] sm:text-[25px] font-bold ios-text-primary burmese-heading mb-5"></h2>
-          <div id="modal-content" class="space-y-4 text-[15.5px] sm:text-[16.5px] ios-text-body burmese-body"></div>
-        </article>
-      </div>
+      </article>
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js" defer></script>
 </body>
 </html>

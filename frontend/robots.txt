@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ai-news-portal-api.www-goodguys.workers.dev/sitemap.xml

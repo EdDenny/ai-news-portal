@@ -1,6 +1,8 @@
 """
-Fast Concurrent RSS Feed Fetcher with Hard 25s Global Deadline,
-Full-Article Text + og:image On-Demand Scraper, and Cross-Source Story Clustering.
+Fast Concurrent RSS Feed Fetcher (v4) with:
+- Hard 25s Global Deadline across 50 international feeds
+- Deep Image Extraction (RSS media/enclosures/HTML img + og:image + twitter:image + JSON-LD + figure img)
+- Full-Article Text Scraper & Cross-Source Story Clustering
 """
 
 from __future__ import annotations
@@ -32,6 +34,24 @@ USER_AGENT = (
 TRACKING_PARAM_PREFIXES = ("utm_", "at_", "fbclid", "gclid", "mc_", "ocid", "ref", "s_cid", "ns_")
 MAX_FEED_BYTES = 2 * 1024 * 1024  # 2 MB cap per RSS feed
 
+BAD_IMAGE_PATTERNS = (
+    ".svg",
+    "favicon",
+    "sprite",
+    "1x1",
+    "pixel",
+    "spacer",
+    "blank.gif",
+    "gravatar",
+    "default-avatar",
+    "site-logo",
+    "brand-logo",
+    "placeholder",
+    "doubleclick",
+    "adservice",
+    "scorecardresearch",
+)
+
 STOPWORDS = {
     "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with",
     "by", "from", "as", "is", "are", "was", "were", "be", "been", "being", "has", "have",
@@ -40,6 +60,33 @@ STOPWORDS = {
     "updates", "what", "know", "how", "why", "who", "when", "where", "that", "this",
     "its", "their", "his", "her", "out", "off", "up", "down", "not", "no", "all",
 }
+
+
+def is_valid_image_url(url: str | None) -> bool:
+    if not url or not isinstance(url, str):
+        return False
+    u = url.strip()
+    if not u.startswith(("https://", "http://")):
+        return False
+    if len(u) < 16 or len(u) > 2000:
+        return False
+    low = u.lower()
+    if any(bad in low for bad in BAD_IMAGE_PATTERNS):
+        return False
+    return True
+
+
+def upgrade_image_url(url: str | None, base_url: str = "") -> str | None:
+    if not url or not isinstance(url, str):
+        return None
+    cleaned = url.strip()
+    if cleaned.startswith("//"):
+        cleaned = "https:" + cleaned
+    elif base_url and not cleaned.startswith(("http://", "https://", "data:")):
+        cleaned = urljoin(base_url, cleaned)
+    if cleaned.startswith("http://"):
+        cleaned = "https://" + cleaned[7:]
+    return cleaned if is_valid_image_url(cleaned) else None
 
 
 def normalize_url(raw_url: str) -> str:
@@ -82,12 +129,24 @@ def strip_html(html_text: str) -> str:
     return " ".join(text.split())
 
 
-def extract_rss_image(entry: Any) -> str | None:
+def _extract_img_from_html(html_text: str, base_url: str = "") -> str | None:
+    if not html_text or "<img" not in html_text.lower():
+        return None
+    soup = BeautifulSoup(html_text, "html.parser")
+    for img in soup.find_all("img"):
+        for attr in ("src", "data-src", "data-original", "data-lazy-src"):
+            cand = upgrade_image_url(img.get(attr), base_url)
+            if cand:
+                return cand
+    return None
+
+
+def extract_rss_image(entry: Any, base_url: str = "") -> str | None:
     media_content = entry.get("media_content") or []
     if isinstance(media_content, list) and media_content:
         candidates = []
         for item in media_content:
-            url = item.get("url")
+            url = upgrade_image_url(item.get("url"), base_url)
             medium = (item.get("medium") or "").lower()
             mime = (item.get("type") or "").lower()
             if url and (not medium or medium == "image" or mime.startswith("image/")):
@@ -102,27 +161,109 @@ def extract_rss_image(entry: Any) -> str | None:
 
     media_thumbnails = entry.get("media_thumbnail") or []
     if isinstance(media_thumbnails, list) and media_thumbnails:
-        url = media_thumbnails[0].get("url")
-        if url:
-            return url
+        for thumb in media_thumbnails:
+            url = upgrade_image_url(thumb.get("url"), base_url)
+            if url:
+                return url
 
     enclosures = entry.get("enclosures") or []
     if isinstance(enclosures, list):
         for enc in enclosures:
-            href = enc.get("href") or enc.get("url")
+            href = upgrade_image_url(enc.get("href") or enc.get("url"), base_url)
             mime = (enc.get("type") or "").lower()
-            if href and mime.startswith("image/"):
+            if href and (not mime or mime.startswith("image/")):
                 return href
+
+    links = entry.get("links") or []
+    if isinstance(links, list):
+        for lnk in links:
+            if (lnk.get("rel") or "").lower() == "enclosure" or (lnk.get("type") or "").lower().startswith("image/"):
+                href = upgrade_image_url(lnk.get("href"), base_url)
+                if href:
+                    return href
+
+    # Fallback: check <img> embedded in RSS summary/content HTML
+    if entry.get("content"):
+        for block in entry["content"]:
+            img = _extract_img_from_html(block.get("value") or "", base_url)
+            if img:
+                return img
+    for field in ("summary", "description"):
+        img = _extract_img_from_html(entry.get(field) or "", base_url)
+        if img:
+            return img
 
     return None
 
 
+def _extract_jsonld_image(soup: BeautifulSoup, base_url: str) -> str | None:
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        raw = script.string or script.get_text()
+        if not raw or "image" not in raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+
+        queue = data if isinstance(data, list) else [data]
+        while queue:
+            node = queue.pop(0)
+            if not isinstance(node, dict):
+                continue
+            if "@graph" in node and isinstance(node["@graph"], list):
+                queue.extend(node["@graph"])
+            img = node.get("image") or node.get("thumbnailUrl")
+            if isinstance(img, str):
+                cand = upgrade_image_url(img, base_url)
+                if cand:
+                    return cand
+            elif isinstance(img, dict):
+                cand = upgrade_image_url(img.get("url") or img.get("contentUrl"), base_url)
+                if cand:
+                    return cand
+            elif isinstance(img, list):
+                for item in img:
+                    if isinstance(item, str):
+                        cand = upgrade_image_url(item, base_url)
+                    elif isinstance(item, dict):
+                        cand = upgrade_image_url(item.get("url") or item.get("contentUrl"), base_url)
+                    else:
+                        cand = None
+                    if cand:
+                        return cand
+    return None
+
+
+def _pick_largest_srcset(srcset: str, base_url: str) -> str | None:
+    if not srcset:
+        return None
+    best_url = None
+    best_w = -1
+    for part in srcset.split(","):
+        tokens = part.strip().split()
+        if not tokens:
+            continue
+        cand = upgrade_image_url(tokens[0], base_url)
+        if not cand:
+            continue
+        w = 0
+        if len(tokens) > 1 and tokens[1].endswith("w"):
+            try:
+                w = int(tokens[1][:-1])
+            except ValueError:
+                w = 0
+        if w >= best_w:
+            best_w = w
+            best_url = cand
+    return best_url
+
+
 def scrape_article_details(article_url: str, timeout: int = 8) -> tuple[str | None, str]:
     """
-    Fetch an article page once and extract both:
-    - og:image / twitter:image URL
-    - Clean full article body paragraphs (up to 6,000 chars) so Gemini can write
-      a comprehensive, detailed report instead of a 2-sentence RSS blurb.
+    Fetch an article webpage and extract both:
+    - Best available high-res editorial image (og:image -> twitter:image -> JSON-LD -> link[image_src] -> article/figure img)
+    - Clean full article body paragraphs (up to 6,000 chars)
     """
     headers = {
         "User-Agent": USER_AGENT,
@@ -136,25 +277,53 @@ def scrape_article_details(article_url: str, timeout: int = 8) -> tuple[str | No
         if "text/html" not in content_type and "application/xhtml" not in content_type:
             return None, ""
 
-        soup = BeautifulSoup(resp.text[:350000], "html.parser")
-
+        soup = BeautifulSoup(resp.text[:400000], "html.parser")
         image_url = None
+
+        # 1. Open Graph & Twitter meta tags
         for attr_name, attr_val in (
-            ("property", "og:image"),
             ("property", "og:image:secure_url"),
-            ("name", "twitter:image"),
+            ("property", "og:image"),
             ("name", "twitter:image:src"),
+            ("name", "twitter:image"),
+            ("itemprop", "image"),
         ):
             tag = soup.find("meta", attrs={attr_name: attr_val})
             if tag and tag.get("content"):
-                image_url = urljoin(resp.url, tag["content"].strip())
-                break
+                cand = upgrade_image_url(tag["content"], resp.url)
+                if cand:
+                    image_url = cand
+                    break
 
-        # Remove boilerplate tags before extracting article paragraphs
+        # 2. <link rel="image_src">
+        if not image_url:
+            link_tag = soup.find("link", attrs={"rel": lambda v: v and "image_src" in str(v).lower()})
+            if link_tag and link_tag.get("href"):
+                image_url = upgrade_image_url(link_tag["href"], resp.url)
+
+        # 3. JSON-LD structured data (must run BEFORE decomposing <script> tags!)
+        if not image_url:
+            image_url = _extract_jsonld_image(soup, resp.url)
+
+        # Remove boilerplate tags before extracting article body & fallback figure images
         for unwanted in soup(["script", "style", "noscript", "header", "footer", "nav", "aside", "form", "iframe"]):
             unwanted.decompose()
 
         container = soup.find("article") or soup.find("main") or soup.body
+
+        # 4. Fallback: first editorial <img> inside <figure> or <article>
+        if not image_url and container:
+            for img in container.find_all("img", limit=12):
+                cand = (
+                    _pick_largest_srcset(img.get("srcset") or img.get("data-srcset") or "", resp.url)
+                    or upgrade_image_url(img.get("data-src"), resp.url)
+                    or upgrade_image_url(img.get("data-original"), resp.url)
+                    or upgrade_image_url(img.get("src"), resp.url)
+                )
+                if cand:
+                    image_url = cand
+                    break
+
         paragraphs: list[str] = []
         if container:
             for p in container.find_all("p"):
@@ -183,10 +352,6 @@ def find_related_articles(
     all_articles: list[dict[str, Any]],
     max_related: int = 2,
 ) -> list[dict[str, Any]]:
-    """
-    Find up to `max_related` articles from OTHER outlets covering the same news event
-    so Gemini can cross-check facts and synthesize a fuller, richer Burmese report.
-    """
     primary_kw = extract_title_keywords(primary["title_en"])
     if len(primary_kw) < 3:
         return []
@@ -251,92 +416,83 @@ def _fetch_single_feed(
     feed_url = feed_cfg["url"]
     headers = {
         "User-Agent": USER_AGENT,
-        "Accept": "application/rss+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8",
+        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
     }
 
     try:
         raw_bytes = _download_feed_bytes(feed_url, headers, wall_timeout=10.0)
-        parsed_feed = feedparser.parse(raw_bytes)
-    except requests.RequestException as exc:
+        parsed = feedparser.parse(raw_bytes)
+    except Exception as exc:
         logger.warning("Failed to fetch feed %s: %s", source_name, exc)
         return []
-    except Exception as exc:
-        logger.warning("Failed to parse feed %s: %s", source_name, exc)
-        return []
 
-    results: list[dict[str, Any]] = []
-    for entry in parsed_feed.entries:
+    collected: list[dict[str, Any]] = []
+    for entry in parsed.entries:
         raw_link = (entry.get("link") or "").strip()
-        title_en = strip_html(entry.get("title") or "").strip()
-        if not raw_link or not title_en:
+        raw_title = (entry.get("title") or "").strip()
+        if not raw_link or not raw_title:
             continue
 
-        published_dt = parse_entry_published_utc(entry)
-        if published_dt is None or published_dt < cutoff_utc:
+        pub_dt = parse_entry_published_utc(entry)
+        if pub_dt is None or pub_dt < cutoff_utc:
             continue
 
-        normalized = normalize_url(raw_link)
-        url_digest = hash_url(normalized)
-
-        results.append(
+        norm_url = normalize_url(raw_link)
+        collected.append(
             {
-                "url_hash": url_digest,
-                "source_url": normalized,
                 "source_name": source_name,
-                "title_en": title_en,
+                "source_url": norm_url,
+                "url_hash": hash_url(norm_url),
+                "title_en": strip_html(raw_title),
                 "excerpt_en": extract_entry_body(entry),
-                "image_url": extract_rss_image(entry),
-                "published_at_utc": published_dt.isoformat(),
+                "image_url": extract_rss_image(entry, norm_url),
+                "published_at_utc": pub_dt.isoformat(),
+                "published_epoch": pub_dt.timestamp(),
             }
         )
 
-    logger.info("Fetched %s: %d fresh articles", source_name, len(results))
-    return results
+    logger.info("Fetched %s: %d fresh articles", source_name, len(collected))
+    return collected
 
 
 def fetch_recent_articles(
-    feeds_path: str | Path,
+    feeds_json_path: str | Path,
     max_age_hours: int = 12,
-    global_timeout: int = 25,
-    max_workers: int = 12,
+    global_timeout_seconds: int = 25,
 ) -> list[dict[str, Any]]:
-    feeds_file = Path(feeds_path)
-    with feeds_file.open("r", encoding="utf-8") as f:
-        feeds: list[dict[str, str]] = json.load(f)
+    feeds_path = Path(feeds_json_path)
+    with feeds_path.open("r", encoding="utf-8") as fh:
+        feeds = json.load(fh)
 
     cutoff_utc = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
-    articles_by_hash: dict[str, dict[str, Any]] = {}
+    seen_hashes: set[str] = set()
+    articles: list[dict[str, Any]] = []
 
-    logger.info("Fetching %d RSS feeds concurrently (max %ds)...", len(feeds), global_timeout)
-    executor = ThreadPoolExecutor(max_workers=max_workers)
-    future_to_name = {
-        executor.submit(_fetch_single_feed, feed_cfg, cutoff_utc): feed_cfg["name"]
-        for feed_cfg in feeds
-    }
+    pool = ThreadPoolExecutor(max_workers=min(16, max(4, len(feeds))))
+    future_map = {pool.submit(_fetch_single_feed, feed, cutoff_utc): feed["name"] for feed in feeds}
 
     try:
-        for future in as_completed(future_to_name, timeout=global_timeout):
-            name = future_to_name[future]
+        for future in as_completed(future_map, timeout=global_timeout_seconds):
             try:
-                for item in future.result():
-                    articles_by_hash.setdefault(item["url_hash"], item)
+                batch = future.result()
+                for item in batch:
+                    if item["url_hash"] not in seen_hashes:
+                        seen_hashes.add(item["url_hash"])
+                        articles.append(item)
             except Exception as exc:
-                logger.warning("Feed worker error (%s): %s", name, exc)
+                logger.warning("Feed worker error (%s): %s", future_map[future], exc)
     except FuturesTimeoutError:
-        unfinished = [name for fut, name in future_to_name.items() if not fut.done()]
+        pending = [name for fut, name in future_map.items() if not fut.done()]
         logger.warning(
             "Global %ds RSS timeout reached; skipping %d slow feed(s): %s",
-            global_timeout,
-            len(unfinished),
-            ", ".join(unfinished[:10]),
+            global_timeout_seconds,
+            len(pending),
+            ", ".join(pending[:10]),
         )
     finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+        pool.shutdown(wait=False, cancel_futures=True)
 
-    articles = sorted(
-        articles_by_hash.values(),
-        key=lambda item: item["published_at_utc"],
-        reverse=True,
-    )
+    # Prioritize articles that already have an RSS image, then newest first
+    articles.sort(key=lambda x: (1 if x.get("image_url") else 0, x["published_epoch"]), reverse=True)
     logger.info("Total unique fresh articles collected: %d", len(articles))
     return articles
