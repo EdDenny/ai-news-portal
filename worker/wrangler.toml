@@ -7,3 +7,6 @@ workers_dev = true
 binding = "DB"
 database_name = "ai-news-portal-db"
 database_id = "23f4ba86-e5a3-4b43-95c3-e24ab9df0323"
+
+[triggers]
+crons = ["0 * * * *"]

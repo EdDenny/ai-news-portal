@@ -1371,4 +1371,47 @@ export default {
       return jsonResponse(request, { error: "Internal Server Error" }, 500);
     }
   },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      try {
+        await executeAutoCleanup(env);
+      } catch (err) {
+        console.error("Scheduled cleanup error:", err);
+      }
+
+      const runUrl = (env.RENDER_RUN_URL || "https://ai-news-automation-hf4z.onrender.com/run").trim();
+      const secret = (env.API_SECRET || "").trim();
+      if (!runUrl || !secret) return;
+
+      const triggerOnce = async () => {
+        const res = await fetch(runUrl, {
+          method: "POST",
+          headers: {
+            "X-API-Secret": secret,
+            Accept: "application/json",
+          },
+        });
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        // Drain/cancel body immediately so large HTML wake-up pages never waste memory
+        try {
+          if (res.body) await res.body.cancel();
+        } catch {
+          // Ignore cancel error
+        }
+        return res.status === 202 || (res.status === 200 && ct.includes("application/json"));
+      };
+
+      try {
+        const ok = await triggerOnce();
+        if (!ok) {
+          // Render was asleep; wait 15s for cold start and trigger once more
+          await new Promise((r) => setTimeout(r, 15000));
+          await triggerOnce();
+        }
+      } catch (err) {
+        console.error("Scheduled Render trigger error:", err);
+      }
+    })());
+  },
 };
